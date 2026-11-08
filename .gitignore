@@ -1,0 +1,10 @@
+# Local development & IDE
+.DS_Store
+*.swp
+*~
+
+# Build artifacts
+output/
+*.tar.gz
+*.img
+kernel-ranchu*
