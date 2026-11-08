@@ -56,22 +56,25 @@
 
 目前强烈建议维持 **Android 14 (6.1 内核)**，原因从以下几个维度剖析：
 
-| 维度 | Android 14 (6.1 内核) | Android 15 (6.6 内核) | Android 16 / 17 (6.12+ 预览版) |
+| 维度 | Android 14 (6.1 内核) | Android 15 (6.6 内核) | Android 17 (6.18 内核, API 37 正式版) |
 | :--- | :--- | :--- | :--- |
-| **内核成熟度** | ★★★★★ LTS 极其稳定，补丁生态完备 | ★★★★☆ 逐步普及 | ★★☆☆☆ Canary / 预览期，API 变动剧烈 |
-| **SUSFS 支持** | ★★★★★ `gki-android14-6.1` 分支经过数千次验证，极稳 | ★★★★☆ 支持尚可 | ★☆☆☆☆ patch 处于实验重构期，极易 Kernel Panic |
-| **AVD 驱动内建** | 需配置 VirtIO 内建 | 仍包含大量 Goldfish 外部模块 | VirtIO 仍依赖模拟器架构匹配 |
-| **NoEmulator 隐藏模块** | ★★★★★ 规则完全覆盖，完美抹除模拟器特征 | ★★★★☆ 部分属性适配中 | ★☆☆☆☆ ART 虚拟机重构，Hook 点大量失效 |
-| **LSPosed / Zygisk** | ★★★★★ 完美支持，模块生态繁荣 | ★★★★☆ 需特定维护版本 | ★★☆☆☆ 官方未正式适配，Zygote 经常崩溃 |
-| **Google Play 环境** | ★★★★★ 正式版认证，可完整通过 Play 服务校验 | ★★★★☆ 支持正常 | ★☆☆☆☆ 测试版固件无法通过 Basic / Device 完整性 |
+| **版本现状** | 长期维护主流版本 | 广泛普及版本 | 2026 年 6 月已正式发布 (API 37) |
+| **SukiSU 支持** | ★★★★★ `android14-6.1` 全面支持 | ★★★★☆ 稳定支持 | ★★★★☆ 最新 v4.3.0-r2 已原生提供 6.18 LKM 模块 |
+| **SUSFS 支持** | ★★★★★ 补丁成熟度极高 | ★★★★☆ 支持完备 | ★★★☆☆ 部分高版本特性适配中 |
+| **AVD 驱动架构** | 需配置 VirtIO 内建 | 仍依赖 Goldfish 外部模块 | 依然为 Ranchu 架构，virtio_blk 依然为 ramdisk 模块 |
+| **Page Size 挑战** | 4 KB 标准页 | 4 KB / 16 KB 兼顾 | 全面推行 16 KB Page Size (`ps16k`)，内核分页必须对齐 |
+| **NoEmulator 隐藏模块** | ★★★★★ 规则完全覆盖 | ★★★★☆ 良好兼容 | ★★☆☆☆ 针对 A17 的 MemoryLimiter 与新 ART 需适配 |
+| **LSPosed / Zygisk** | ★★★★★ 极其稳定 | ★★★★☆ 良好 | ★★★☆☆ 新机制跟进适配中 |
+| **Google Play 环境** | ★★★★★ 正式版设备认证 | ★★★★★ 正式版认证 | ★★★★★ 正式版认证 (含 PlayStore 镜像) |
 
-### 2.1 为什么高版本解决不了 AVD 驱动问题？
-Google 在 Android 15/16 确立了将部分通用虚拟机（Microdroid / pVM）驱动向内核主线靠近的策略，但 **Android Studio AVD（Goldfish / Ranchu）属于专用开发测试镜像**，其为了最小化内核体积，依然大量保留了 out-of-tree 的动态驱动模块策略。因此即便换到 Android 16，直接替换第三方通用内核依然会遇到同样的 `module_layout` 符号校验断裂。
+### 2.1 为什么换到 Android 17 依然解决不了 AVD 的驱动替换问题？
+即便 Android 17 已经正式 Release，**Android Studio AVD（Goldfish / Ranchu）依然属于专用的虚拟化测试系统镜像**：
+1. **外部模块策略未变**：AVD 的 `virtio_blk.ko` 等总线驱动依然被打包在 `ramdisk.img` 中，且依然与 Google 出厂特定的 `kernel-ranchu` 强绑定 `module_layout` 符号。直接拿 AnyKernel 或通用内核替换，依然会触发 CRC 不匹配导致虚拟硬盘无法枚举。
+2. **新增 16 KB Page Size 强约束**：Android 17 开始全面推进 16 KB 页面（系统镜像名称普遍带有 `_ps16k`）。如果编译或刷入的通用 GKI 没有配置 16 KB 页对齐（`CONFIG_ARM64_16K_PAGES=y`），内核引导时会与系统镜像内存管理直接发生致命冲突。
 
-### 2.2 严重的生态断层
-1. **Zygote 与 ART 虚拟机重构**：Android 16 针对运行时引入了更严苛的内存隔离与字节码预编译机制，主流的 Zygisk 注入框架与 LSPosed 均未发布正式的稳定支持版本。
-2. **反检测规则失效**：NoEmulator 的核心机制之一是利用挂载重定向与 Zygote Hook 拦截应用对 `/dev/goldfish_*` 和模拟器属性的探测。如果上层框架不稳定，底层隐藏将失去依托。
-3. **Play 完整性验证（Play Integrity）**：测试版本（Canary / Developer Preview）在 Google 服务器端没有合法的安全凭据基线，安装 Google Play 甚至连基础登录和商店下载都会受阻。
+### 2.2 模块生态与反检测适配现状
+1. **SukiSU-Ultra 已极速跟进**：在最新的 `v4.3.0-r2` 版本中，SukiSU 已经编译输出了 `lkm-aarch64-android17-6.18_kernelsu.ko`，证明底层 Root 核心已经跑通 6.18 内核。
+2. **上层反模拟器模块适配滞后**：像 NoEmulator、Shamiko、HideMyApplist 等上层隐匿插件，核心依赖对 Zygote、Bionic C 库以及 ART 运行时的 Hook。Android 17 引入了更为严格的后台安全限制（如 `MemoryLimiter`）与进程命名空间隔离，许多模块尚未针对 API 37 正式版发布深度优化分支。
 
 ---
 
