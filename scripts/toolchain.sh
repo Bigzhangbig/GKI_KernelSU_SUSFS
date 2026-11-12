@@ -58,6 +58,13 @@ setup_clang() {
 		group "Downloading custom Clang"
 		local src=${CUSTOM_CLANG_SOURCE:?CUSTOM_CLANG_SOURCE required}
 		case "$src" in
+			system)
+				mkdir -p "${CLANG_DIR}/bin"
+				for tool in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-strip llvm-readelf; do
+					if command -v "$tool" >/dev/null 2>&1; then
+						ln -sf "$(command -v "$tool")" "${CLANG_DIR}/bin/$tool"
+					fi
+				done ;;
 			*.tar.gz | *.tgz | *.tar.xz | *.tar.zst | *.tar.bz2)
 				fetch "$src" "${WORKSPACE}/clang-archive"
 				# Name the temp file by extension so extract_archive can route it.

@@ -371,6 +371,35 @@ kpm_patch_image() {
 	endgroup
 }
 
+
+# --------------------------------------------------------------- goldfish ---
+#
+# AVD 的图形栈要的是三件套: /dev/goldfish_pipe_dprctd、/dev/goldfish_sync、
+# /dev/goldfish-address-space。kernel/common 上游的 goldfish_pipe.c 只注册
+# /dev/goldfish_pipe，surfaceflinger 打不开 dprctd 就直接 SIGABRT。
+# 这里把 kernel/common-modules/virtual-device(goldfish_drivers) 里给 GKI 用的
+# 那份源码装进树里做内置编译 —— 不能走 vendor 的 .ko，uname 版本对不上。
+PORT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/inputs/goldfish-port"
+
+goldfish_port_apply() {
+	group "Porting goldfish drivers"
+	local dst="${KERNEL_DIR}/drivers/platform/goldfish"
+	local cfg="${KERNEL_DIR}/arch/${ARCH:-arm64}/configs/${KERNEL_CONFIG:-gki_defconfig}"
+	if [ ! -d "$PORT_DIR" ]; then
+		warn "goldfish-port/ absent, skipping"
+		return 0
+	fi
+	mkdir -p "$dst"
+	cp -f "$PORT_DIR"/goldfish_pipe.c "$PORT_DIR"/goldfish_sync.c \
+	      "$PORT_DIR"/goldfish_address_space.c "$PORT_DIR"/goldfish_sync.h \
+	      "$PORT_DIR"/goldfish_address_space.h "$dst"/
+	cp -f "$PORT_DIR"/Kconfig "$PORT_DIR"/Makefile "$dst"/
+	kconf_set_many "$cfg" \
+		CONFIG_GOLDFISH=y CONFIG_GOLDFISH_PIPE=y CONFIG_GOLDFISH_SYNC=y CONFIG_GOLDFISH_ADDRESS_SPACE=y
+	ok "goldfish: pipe(dprctd)"
+	endgroup
+}
+
 # --------------------------------------------------------------------- main ---
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
@@ -397,6 +426,9 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
 
 			if is_true "${ENABLE_SUSFS:-false}";      then susfs_apply;      fi
 			if is_true "${ENABLE_HIDE_STUFF:-false}"; then hide_stuff_apply; fi
+
+			# Goldfish graphics stack for the AVD (pipe/sync/address_space).
+			# goldfish_port_apply  # 暂停：验证基线
 			;;
 		*) die "unknown patch step '$1'" ;;
 	esac
