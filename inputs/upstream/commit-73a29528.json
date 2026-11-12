@@ -1,0 +1,29 @@
+{
+  "commit": "73a29528cf4d9297a39ec81393081a4192ac3783",
+  "tree": "49b2e73a26ce0f34a46ef90bd842db43819f7ba2",
+  "parents": [
+    "5deb9162c13d2b0ac92317be8386b6827df3e88b"
+  ],
+  "author": {
+    "name": "T.J. Mercier",
+    "email": "tjmercier@google.com",
+    "time": "Wed Nov 04 10:41:26 2026 -0800"
+  },
+  "committer": {
+    "name": "T.J. Mercier",
+    "email": "tjmercier@google.com",
+    "time": "Tue Nov 10 18:27:38 2026 -0800"
+  },
+  "message": "Revert \"BACKPORT: mm: mglru: promote mapped executable folios after first usage\"\n\nThis reverts commit 1c2b041a06d9fbe29c5604a58aaf1709d61d1f3d.\n\nandroid14-6.1 does not have commit 4d5d14a01e2c (\"mm/mglru: rework\nworkingset protection\"), which introduced the two-sighting requirement\nthat upstream commit 0ee06ee38aed (\"mm: mglru: promote mapped executable\nfolios after first usage\") relaxes for executable file folios.\n\nBefore 1c2b041a06d9, folio_update_gen() already promoted any folio to\nthe youngest generation on the first young PTE seen by the aging walk or\nlook-around, and MGLRU used the traditional LRU path in\nfolio_check_references(), which already activates executable file folios\non first use via commit c909e99364c8 (\"vmscan: activate executable pages\nafter first usage\").\n\nWith 1c2b041a06d9 on 6.1:\n- folio_update_gen() ignores the first young PTE sighting for non-exec\n  folios (only setting PG_referenced), and isolate_folio() on 6.1 still\n  clears PG_referenced unconditionally, allowing accessed non-exec\n  folios to be evicted after the aging walk clears their PTE young bit.\n- folio_check_references() skips the traditional LRU rules when MGLRU is\n  enabled and calls lru_gen_set_refs() after\n  folio_test_clear_referenced() with an inverted folio_test_referenced()\n  check, activating and setting PG_workingset on the first referenced\n  check for every mapped folio while dropping FOLIOREF_RECLAIM_CLEAN\n  handling for dirty file folios.\n\nRevert 1c2b041a06d9 while preserving the PG_oem_reserved_5 MADV_WILLNEED\ncheck added in folio_check_references() by commit 3fb391688faa\n(\"ANDROID: mm: mglru: let MADV_WILLNEED pages take extra trip in active\nlist\").\n\nBug: 559895373\nChange-Id: I935332c427e17029b6895a0353110cc585a0a05c\nSigned-off-by: T.J. Mercier \u003ctjmercier@google.com\u003e\n",
+  "tree_diff": [
+    {
+      "type": "modify",
+      "old_id": "84a4df529bb48f88e853b70a27d4316ca1b694fb",
+      "old_mode": 33188,
+      "old_path": "mm/vmscan.c",
+      "new_id": "b0487e3660d15171ae0dbd0026d3f244709df662",
+      "new_mode": 33188,
+      "new_path": "mm/vmscan.c"
+    }
+  ]
+}

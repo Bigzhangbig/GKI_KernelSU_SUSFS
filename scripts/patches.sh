@@ -86,9 +86,13 @@ susfs_apply() {
 		|| die "no 50_add_susfs_in_*.patch found in ${kp}"
 
 	# Fix upstream vendor-header mismatch in 50_add_susfs_in_gki-android14-6.1.patch
-	# AOSP kernel_common does not carry <trace/hooks/blk.h> in fs/namespace.c
-	sed -i 's/@@ -32,11 +32,21 @@/@@ -32,10 +32,20 @@/' "$kernel_patch" 2>/dev/null || true
-	sed -i '/#include <trace\/hooks\/blk\.h>/d' "$kernel_patch" 2>/dev/null || true
+	# Older AOSP kernel_common does not carry <trace/hooks/blk.h> in fs/namespace.c,
+	# but newer snapshots (>= 2026-11) do. Only strip the context line when the
+	# target tree actually lacks the include -- otherwise the hunk stops matching.
+	if ! grep -q '#include <trace/hooks/blk\.h>' "${KERNEL_DIR}/fs/namespace.c"; then
+		sed -i 's/@@ -32,11 +32,21 @@/@@ -32,10 +32,20 @@/' "$kernel_patch" 2>/dev/null || true
+		sed -i '/#include <trace\/hooks\/blk\.h>/d' "$kernel_patch" 2>/dev/null || true
+	fi
 
 	( cd "$KERNEL_DIR" && apply_patch "$kernel_patch" 1 ) \
 		|| die "the SUSFS kernel patch did not apply cleanly.
