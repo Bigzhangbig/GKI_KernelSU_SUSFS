@@ -1,3 +1,5 @@
+> **本机 AVD 定制构建请看 [README_AVD.md](README_AVD.md)**（目录地图 + 基线复现流程）。下面是上游 KernelSU_Action 原文档。
+
 **中文** | [English](README_EN.md)
 
 # KernelSU Action
