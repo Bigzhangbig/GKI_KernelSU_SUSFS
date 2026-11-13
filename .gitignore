@@ -2,6 +2,10 @@
 .DS_Store
 *.swp
 *~
+.workbuddy/
+
+# Local archives
+/52pojie-android-reverse-tutorials/
 
 # Build artifacts
 output/
