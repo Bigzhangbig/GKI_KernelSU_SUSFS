@@ -17,10 +17,10 @@ from release_apk import inspect_release_apk
 from release_target import LABEL_ASSIGNMENT, load_target_file
 
 OUTPUT = Path(__file__).resolve().parent
-ARTIFACTS = OUTPUT.parent / "artifacts"
+ARTIFACTS = OUTPUT / "artifacts"
 MANAGER_APK = Path(os.environ.get(
     "MANAGER_APK",
-    OUTPUT.parent / "downloads/manager-ci-43712713571/SukiSU_v4.3.0-r2_41184-release.apk"))
+    OUTPUT / "downloads/manager-ci-43712713571/SukiSU_v4.3.0-r2_41184-release.apk"))
 BASE_COMMIT = "4bec532dd447e2852aa8932afa768255350c103a"
 ZRAM_SETTINGS = {
     "CONFIG_ZSMALLOC": "y",
@@ -170,7 +170,7 @@ def package(builder, template_hashes):
         raise RuntimeError(
             f"Pinned builtin source fingerprint mismatch: {fingerprint} != {target.source_fingerprint}")
     manager = verify_manager(target)
-    provenance_file = OUTPUT.parent / "logs/manager-ci-verification.json"
+    provenance_file = OUTPUT / "logs/manager-ci-verification.json"
     provenance = json.loads(provenance_file.read_text()) if provenance_file.is_file() else {}
     built_image = builder.verify_pinned_outputs()
     config = src / "out/android12-5.10/common/.config"
