@@ -38,8 +38,8 @@ class ReleaseBuildTests(unittest.TestCase):
 
     def test_default_recipe_is_the_only_supported_target(self):
         target = self.builder.config.target
-        self.assertEqual(target.kernelsu_commit, "1cfa57340590971cba7521ed536da8ebbedc5f0a")
-        self.assertEqual((target.version, target.uapi), (41150, 6))
+        self.assertEqual(target.kernelsu_commit, "4bec532dd447e2852aa8932afa768255350c103a")
+        self.assertEqual((target.version, target.uapi), (30007, 6))
         self.assertEqual(self.builder.config.to_dict()["release_tag"], "v4.3.0-r2")
         self.assertEqual((self.builder.config.android_version, self.builder.config.kernel_version,
                           self.builder.config.sub_level, self.builder.config.os_patch_level,
@@ -69,9 +69,9 @@ class ReleaseBuildTests(unittest.TestCase):
             selected = build.create_build_config(argparse.Namespace())
         resolve.assert_called_once_with()
         self.assertEqual(selected.target, latest)
-        self.assertEqual(config_for_latest.target.version, 41150)
-        self.assertEqual(config_for_latest.target.backend_tag, "v4.3.0-r2")
-        self.assertEqual(config_for_latest.target.full_version, "v4.3.0-r2-1cfa5734@builtin")
+        self.assertEqual(config_for_latest.target.version, 30007)
+        self.assertEqual(config_for_latest.target.backend_tag, "v3.0.0")
+        self.assertEqual(config_for_latest.target.full_version, "v3.0.0-4bec532d@builtin")
         self.assertEqual(config_for_latest.to_dict()["manager_version"], 40995)
         for field_name in ("kernelsu_commit", "common_commit", "susfs_commit", "patch_commit", "anykernel_commit"):
             with self.subTest(field=field_name), self.assertRaises(ValueError):
@@ -282,7 +282,7 @@ class ReleaseBuildTests(unittest.TestCase):
                             "DECLARE(__u32, KERNEL_SU_UAPI_VERSION, 6);\n")
         makefile = self.write("KernelSU/kernel/Makefile",
                              "KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) - $(VERSION_OFFSET)),13000)\n"
-                             "VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),4.2.1)\n"
+                             "VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),3.0.0)\n"
                              "KSU_VERSION_FULL := $(if $(call git_short_sha),v$(VERSION_TAG)-$(call git_short_sha)@$(call git_branch),v$(VERSION_TAG)-$(REPO_NAME)-unknown@unknown)\n"
                              'KSU_GITHUB_VER   := $(shell $(CURL_BIN) -s "$(GITHUB_API_BASE)/releases/latest" 2>/dev/null)\n')
         patch_file = Path(self.temp.name) / "release.patch"
@@ -296,11 +296,11 @@ class ReleaseBuildTests(unittest.TestCase):
         with patch.object(kernel_builder, "RELEASE_PATCH", patch_file):
             self.builder.apply_pinned_patch()
         self.assertEqual(header.read_bytes(), original_header)
-        self.assertIn("KSU_VERSION     := 41150\n", makefile.read_text())
-        self.assertIn("VERSION_TAG     := 4.3.0-r2\n", makefile.read_text())
-        self.assertIn("KSU_VERSION_FULL := v4.3.0-r2-1cfa5734@builtin\n", makefile.read_text())
+        self.assertIn("KSU_VERSION     := 30007\n", makefile.read_text())
+        self.assertIn("VERSION_TAG     := 3.0.0\n", makefile.read_text())
+        self.assertIn("KSU_VERSION_FULL := v3.0.0-4bec532d@builtin\n", makefile.read_text())
         self.assertNotIn("/releases/latest", makefile.read_text())
-        self.assertIn("KSU_GITHUB_VER   := 4.3.0-r2\n", makefile.read_text())
+        self.assertIn("KSU_GITHUB_VER   := 3.0.0\n", makefile.read_text())
         self.assertNotIn("4.3.1", makefile.read_text())
         self.assertNotIn("41101", makefile.read_text())
         header.write_text("DECLARE(__u32, KERNEL_SU_UAPI_VERSION, 5);\n")
@@ -450,7 +450,7 @@ class ReleaseBuildTests(unittest.TestCase):
         self.builder.config = release_config(target=replace(
             self.builder.config.target, tag="v4.2.2", release_commit="a" * 40,
             manager_version=40995, apk_name="SukiSU_v4.2.2_40995-release.apk", apk_sha256="b" * 64))
-        self.write("KernelSU/kernel/Makefile", "KSU_VERSION := 41150\n")
+        self.write("KernelSU/kernel/Makefile", "KSU_VERSION := 30007\n")
         self.write("sukisu-setup.sh", "# setup\n")
         self.write("release-resolved-manifest.xml", "<manifest/>\n")
         source_contract = Path(self.temp.name) / "contract.py"
@@ -471,7 +471,7 @@ class ReleaseBuildTests(unittest.TestCase):
         self.assertEqual(len(verify.call_args_list), 5)
         data = json.loads((self.builder.work_dir / "release-manifest.json").read_text())
         self.assertEqual(data["kernelsu_commit"], self.builder.config.target.kernelsu_commit)
-        self.assertIn("KernelSU 41150 / UAPI 6", data["target"])
+        self.assertIn("KernelSU 30007 / UAPI 6", data["target"])
         self.assertEqual(len(data["source_contract_sha256"]), 64)
         self.assertEqual(data["kstat_lifetime_patch_sha256"], hashlib.sha256(kstat_patch.read_bytes()).hexdigest())
         self.assertEqual(data["kstat_lifetime_contract_sha256"], hashlib.sha256(kstat_contract.read_bytes()).hexdigest())
@@ -480,14 +480,14 @@ class ReleaseBuildTests(unittest.TestCase):
         self.assertEqual(data["builtin_compatibility_commit"], self.builder.config.target.kernelsu_commit)
         self.assertEqual(data["anykernel_commit"], self.builder.config.target.anykernel_commit)
         self.assertEqual(data["manager_version"], self.builder.config.target.manager_version)
-        self.assertEqual(data["backend_tag"], "v4.3.0-r2")
-        self.assertEqual(data["backend_version"], 41150)
+        self.assertEqual(data["backend_tag"], "v3.0.0")
+        self.assertEqual(data["backend_version"], 30007)
         self.assertNotIn("avc_backport_commit", data)
         self.assertNotIn("release_backport_1_commit", data)
         snapshot = json.loads((self.builder.work_dir / "release-target.json").read_text())
         self.assertEqual(snapshot["tag"], self.builder.config.target.tag)
         self.assertEqual(snapshot["manager_version"], self.builder.config.target.manager_version)
-        self.assertEqual(snapshot["version"], 41150)
+        self.assertEqual(snapshot["version"], 30007)
         self.assertEqual(snapshot["kernelsu_commit"], self.builder.config.target.kernelsu_commit)
 
 

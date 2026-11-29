@@ -1,24 +1,5 @@
-diff --git a/kernel/Kconfig b/kernel/Kconfig
-index db571379..5eb19634 100644
---- a/kernel/Kconfig
-+++ b/kernel/Kconfig
-@@ -124,6 +124,14 @@ config KSU_SUSFS_SUS_MAP
- 	  - It may not be able to evade detections by apps that implement a good injection detection.
- 	  - Effective only on zygote/zygote_next spawned user app process that is marked with TIF_PROC_UMOUNTED
- 
-+config KSU_SUSFS_PRIORITY_UID_FILTER
-+	bool "Enable to allow adding user-defined uids that will be hidden from getpriority/setpriority/ioprio_get/ioprio_set syscall"
-+	depends on KSU_SUSFS
-+	default y
-+	help
-+	  - Allow hiding user-defined uids from syscalls like getpriority/setpriority/ioprio_get/ioprio_set.
-+	  - Effective on all processes with uid >= 10000.
-+
- endmenu
- 
- endmenu
 diff --git a/kernel/Makefile b/kernel/Makefile
-index bed47b88..e3e3bdc3 100644
+index bbbcbde8..7258a205 100644
 --- a/kernel/Makefile
 +++ b/kernel/Makefile
 @@ -20,40 +20,9 @@ endif
@@ -56,14 +37,14 @@ index bed47b88..e3e3bdc3 100644
 -
 -else
 -$(warning -- KernelSU: $(KSU_UAPI_INC) not found, preinit disabled)
-+# Pinned SuSFS 2.4.0 still has no builtin preinit hook integration.
-+# Keep userspace on its regular module boot flow until that path is integrated.
++# Pinned SuSFS 2.4.0 preinit integration stays off; keep userspace on the
++# regular module boot flow until that path is validated.
  ccflags-y += -DKSU_NO_PREINIT
 -endif
 -# ===== end preinit runner =====
  
- REPO_OWNER  := SukiSU-Ultra
- REPO_NAME   := SukiSU-Ultra
+ REPO_OWNER  := SukiSU-Nova
+ REPO_NAME   := SukiSU-Nova
 @@ -73,11 +42,10 @@ git_branch       = $(shell cd $(KSU_SRC) && $(GIT_BIN) rev-parse --abbrev-ref HE
  git_commit_count = $(shell cd $(KSU_SRC) && $(GIT_BIN) rev-list --count $(REPO_BRANCH) 2>/dev/null)
  git_latest_tag   = $(shell cd $(KSU_SRC) && $(GIT_BIN) describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
@@ -76,4 +57,15 @@ index bed47b88..e3e3bdc3 100644
 +GITHUB_COMMITS   :=
  LOCAL_COUNT     := $(if $(GITHUB_COMMITS),$(GITHUB_COMMITS),$(git_commit_count))
  KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) - $(VERSION_OFFSET)),13000)
- VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),4.2.1)
+ VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),3.0.0)
+@@ -182,7 +150,9 @@ ifneq ($(findstring compare,$(ksu_netlink_cfg)),)
+ ccflags-y += -DKSU_NETLINK_CFG_HAS_COMPARE=1
+ endif
+ 
+-KSU_PACKAGE_NAME ?= com.sukisu.nova
++# The verified 41184 Manager APK still ships com.sukisu.ultra; the nova
++# default in this builtin branch would make throne_tracker miss the manager.
++KSU_PACKAGE_NAME ?= com.sukisu.ultra
+ 
+ ccflags-y += -DKSU_PACKAGE_NAME=\"$(KSU_PACKAGE_NAME)\"
+ 

@@ -17,16 +17,16 @@ import tempfile
 import unittest
 
 
-FIXTURE_SHA256 = "87d9b91d8abeaeab023d8cb5176ae7db9cdb9ed5e58fb7cb84b6afa451203ec9"
+FIXTURE_SHA256 = "b7c236bfa8d85a937eb873f1fed761d289c2fe4b2414b31a53f929b1faa9b301"
 BASELINE_SHA256 = {
-    "fs/susfs.c": "eb192f62a9ec70b0c00b0e800d5734a7e51f357bb3d001e10d1e3be9f76e9b0d",
+    "fs/susfs.c": "2a8bb10bca2ad5134cd65bf02ef56863795949b1d9cbed603c380b58d9bc61bf",
     "fs/super.c": "59ce3744779d09265de591ac972440ec870ca535fba519f39879c5bffb89ec9c",
-    "include/linux/susfs.h": "1dbe8e9d31211bf07eacf5c28054b7f3bb27d034565b88f1ddff371c356c4dd6",
+    "include/linux/susfs.h": "763a502a37c3ffa3807ba2cab46af31807b8bd87cccb86d12e552d0532a96573",
 }
 # The source archive contains fs/susfs.c and include/linux/susfs.h fetched
-# byte-for-byte from SUSFS 2.4.0 commit 45a05753, plus unpatched common super.c.
+# byte-for-byte from SUSFS 2.4.0 commit 784ac9e6, plus unpatched common super.c.
 # Byte-for-byte fs/super.c diff extracted from
-# https://github.com/ShirkNeko/susfs4ksu/blob/45a057536ddba12fd59fb583a8f5375f83be703e/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch
+# https://gitlab.com/simonpunk/susfs4ksu/-/blob/784ac9e6fd49bb02499b5b60c57ccc9d0c680204/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch
 # Applied to common f0826289c51653ee116c20c1dda9c87ad8a30636, exactly as CI does
 # before the local lifetime patch. The bundled source files already contain the
 # 2.4.0 SUSFS implementation/header at that exact commit; upstream's only additional fixture input here
@@ -587,7 +587,7 @@ def check_mutations(common, hostcc=None):
 
 
 def _extract_fixture(common):
-    fixture = Path(__file__).parent / "fixtures/susfs-kstat-baseline.tar.gz"
+    fixture = Path(__file__).parent / "fixtures/susfs-kstat-baseline-784ac9e6.tar.gz"
     if not fixture.is_file():
         raise AssertionError("required fixed KSTAT source fixture missing: " + str(fixture))
     if hashlib.sha256(fixture.read_bytes()).hexdigest() != FIXTURE_SHA256:
@@ -632,18 +632,18 @@ def check_fixture(patch, hostcc=None, mutations=True):
 
 def check_stacked_fixture(patch, hostcc=None):
     """Reproduce the actual upstream SUSFS -> local lifetime patch composition."""
-    encoded = Path(__file__).parent / "fixtures/upstream-susfs-45a05753-super.patch.b64"
+    encoded = Path(__file__).parent / "fixtures/upstream-susfs-784ac9e6-super.patch.b64"
     if not encoded.is_file():
-        raise AssertionError("required exact 45a05753 upstream super.c diff fixture missing")
+        raise AssertionError("required exact 784ac9e6 upstream super.c diff fixture missing")
     upstream_bytes = base64.b64decode(encoded.read_bytes().strip(), validate=True)
     if hashlib.sha256(upstream_bytes).hexdigest() != UPSTREAM_SUPER_SHA256:
-        raise AssertionError("required exact 45a05753 upstream super.c diff missing or changed")
+        raise AssertionError("required exact 784ac9e6 upstream super.c diff missing or changed")
     with tempfile.TemporaryDirectory(prefix="susfs-kstat-stacked-fixture-") as directory:
         common = Path(directory)
         _extract_fixture(common)
-        upstream = common / "upstream-susfs-45a05753-super.patch"
+        upstream = common / "upstream-susfs-784ac9e6-super.patch"
         upstream.write_bytes(upstream_bytes)
-        _strict_apply(common, upstream, "exact 45a05753 upstream SUSFS super.c diff")
+        _strict_apply(common, upstream, "exact 784ac9e6 upstream SUSFS super.c diff")
         if hashlib.sha256((common / "fs/super.c").read_bytes()).hexdigest() != STACKED_SUPER_SHA256:
             raise AssertionError("upstream-stacked common super.c identity changed")
         broken = common / "old-lifetime-include.patch"
@@ -657,7 +657,7 @@ def check_stacked_fixture(patch, hostcc=None):
         print("stack integration red: old include hunk fails strict apply at fs/super.c:39")
         _strict_apply(common, patch, "local KSTAT patch after exact upstream SUSFS stack")
         check_common(common, hostcc)
-        print("PASS offline actual stack: f082 common -> exact 45a05753 upstream super.c -> strict local patch -> host contract")
+        print("PASS offline actual stack: f082 common -> exact 784ac9e6 upstream super.c -> strict local patch -> host contract")
 
 
 class KstatLifetimeContractTests(unittest.TestCase):

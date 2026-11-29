@@ -1,0 +1,87 @@
+name: K50 pinned kernel
+
+on:
+  push:
+    branches: [codex/k50-susfs-20261129]
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: ghcr.io/bigzhangbig/gki-kernel-build:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      LC_ALL: C
+      BUILD_WORKSPACE: /tmp/k50-build
+      PYTHONPATH: .github/workflows/scripts
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify recipe
+        run: |
+          set -euo pipefail
+          cmp base-release-target.json .github/release-target.json
+          python3 -m unittest discover -s tests -v
+      - name: Download pinned official Manager
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/k50-manager"
+          gh run download 43712713571 -R SukiSU-Nova/SukiSU-Nova \
+            --name Manager --dir "$RUNNER_TEMP/k50-manager"
+          apk=$(find "$RUNNER_TEMP/k50-manager" -name SukiSU_v4.3.0-r2_41184-release.apk -type f)
+          test -f "$apk"
+          echo "MANAGER_APK=$apk" >> "$GITHUB_ENV"
+      - name: Fetch and verify locked source revisions
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          df -h "$RUNNER_TEMP"
+          python3 fetch-sources.py "$BUILD_WORKSPACE" |& tee logs/fetch.log
+          python3 fetch-sources.py "$BUILD_WORKSPACE" --verify |& tee logs/source-revisions.log
+      - name: Apply and verify patches
+        run: |
+          set -euo pipefail
+          python3 build-k50-inode-zram.py "$BUILD_WORKSPACE" prepare |& tee logs/prepare.log
+      - name: Compile K50 GKI
+        run: |
+          set -euo pipefail
+          export CCACHE_DIR="$RUNNER_TEMP/k50-ccache"
+          ccache --max-size 2G
+          python3 build-k50-inode-zram.py "$BUILD_WORKSPACE" build |& tee logs/build.log
+      - name: Package and verify image
+        run: |
+          set -euo pipefail
+          python3 build-k50-inode-zram.py "$BUILD_WORKSPACE" package \
+            "$GITHUB_WORKSPACE/anykernel-template-sha256.json" |& tee logs/package.log
+          cd artifacts
+          sha256sum -c SHA256SUMS.txt
+          unzip -t ./*-AnyKernel3.zip
+      - name: Upload verified kernel
+        uses: actions/upload-artifact@v7
+        with:
+          name: k50-kernel
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: k50-build-logs
+          path: |
+            logs/
+            base-release-target.json
+            gki-input-manifest.xml
+          retention-days: 14

@@ -1,0 +1,21 @@
+{
+  "LICENSE": "df6f65da47d459fdf2a2ef0eadb34f37d838befc91352b64a84f35507bea95cd",
+  "META-INF/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "META-INF/com/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "META-INF/com/google/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "META-INF/com/google/android/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "META-INF/com/google/android/update-binary": "18bfaca89bdf67115447895e28b65a6127a8ddab6ff2561b214e70cef35f76f9",
+  "META-INF/com/google/android/updater-script": "ef91e7d8a9b3dc2076be6412932d82657751d0f21471b1d09f2ca8855bcbb899",
+  "anykernel.sh": "521143bd511182fc9fcd45a2a6917d8e44d8daf9b4a36c356c45aaf76a71453b",
+  "banner": "7620427adc638d1e515297155dbbbe5e202e81bcaa1b738a339bfa0e80340226",
+  "tools/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "tools/ak3-core.sh": "715d7bde56eed0c02d56956f2ffa3a41a181a6b2523b5e356f79f127f46d7b38",
+  "tools/busybox": "c629fce4b0dd3ba9775f851d0941e74582115f423258d3a79800f2bd11d30f5c",
+  "tools/fec": "a486890d0fd713557c55af881a78b3fd11a16ff195e29bd8559b0407de08d60e",
+  "tools/getevent": "5a4e48d9055888a2b41ec4a3b2cbcbe4a1d57693cffdb5f25c567c4cf65e9a01",
+  "tools/httools_static": "9f7285341423ca02e1ff54a05b757db8bb09cfa36802879db3b358ae5a6c96aa",
+  "tools/lptools_static": "da1b80e231bb7576d76e6f57bea4e27706805ec86b9b9c6524ac609c3179b969",
+  "tools/magiskboot": "4c480c9ffc51b4b9d8c3760bb188fd1eb73972a90983963ef791bca6faa65d6c",
+  "tools/magiskpolicy": "699f0cf70efe3b20b720c19f180d02c7f2230ebcc785b7d979c9187ec4afd85f",
+  "tools/snapshotupdater_static": "708b431da44619a716011153137d18252841ce4eb7f7ab17fe78df02ad2db55c"
+}

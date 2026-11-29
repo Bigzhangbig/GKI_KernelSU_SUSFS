@@ -1,0 +1,28 @@
+{
+  "tag": "v4.3.0-r2",
+  "release_commit": "ffb4837561e5a9d723b77199b130adf864da1b9d",
+  "manager_version": 41184,
+  "backend_tag": "v3.0.0",
+  "source_fingerprint": "36a3be53bfeac6c7232ffc28ae8c8d41e41b4a49e17f4b24995b73dc2cccf330",
+  "version": 30007,
+  "uapi": 6,
+  "features": 17,
+  "kernelsu_commit": "4bec532dd447e2852aa8932afa768255350c103a",
+  "susfs_commit": "6205b1e5c24710b3b07505a2e6984dbba7dcf6a6",
+  "susfs_version": "2.4.0",
+  "patch_commit": "4ee085a39e3c95e44c9cac7af040e83bf926e6fa",
+  "common_commit": "f0826289c51653ee116c20c1dda9c87ad8a30636",
+  "anykernel_commit": "e1e9dce98430c5c6f231f7094a8c7f4ecaf50948",
+  "kernel_tuple": [
+    "android12",
+    "5.10",
+    "209",
+    "2024-05"
+  ],
+  "revision": "r13",
+  "apk_name": "SukiSU_v4.3.0-r2_41184-release.apk",
+  "apk_sha256": "4d8561867a78d18e182bb93a600db1420aa478069b49726e3f7507c08deda254",
+  "manager_certificate_sha256": "947ae944f3de4ed4c21a7e4f7953ecf351bfa2b36239da37a34111ad29993eef",
+  "stock_kernel_release_suffix": "-android12-9-00019-g4ea09a298bb4-ab12292661",
+  "stock_kernel_build_stamp": "Wed Aug 28 22:16:09 UTC 2024"
+}

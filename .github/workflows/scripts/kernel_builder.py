@@ -292,7 +292,7 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
         if content.count(old_line) != 1:
             raise RuntimeError("Pinned KernelSU Makefile version formula changed")
         content = content.replace(old_line, f"KSU_VERSION     := {self.config.target.version}")
-        tag_line = "VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),4.2.1)"
+        tag_line = "VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),3.0.0)"
         full_line = "KSU_VERSION_FULL := $(if $(call git_short_sha),v$(VERSION_TAG)-$(call git_short_sha)@$(call git_branch),v$(VERSION_TAG)-$(REPO_NAME)-unknown@unknown)"
         if content.count(tag_line) != 1 or content.count(full_line) != 1:
             raise RuntimeError("Pinned release Makefile version tag formula changed")

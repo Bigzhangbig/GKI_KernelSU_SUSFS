@@ -3,9 +3,9 @@ from dataclasses import asdict, dataclass, field
 
 from release_target import ReleaseTarget, load_release_target, validate_target
 
-SUSFS_REPO_CONFIG = {"repo_url": "https://github.com/ShirkNeko/susfs4ksu.git"}
-SUKISU_PATCH_REPO_CONFIG = {"repo_url": "https://github.com/ShirkNeko/SukiSU_patch.git"}
-ANYKERNEL_CONFIG = {"repo_url": "https://github.com/WildPlusKernel/AnyKernel3.git", "branch": "gki-2.0"}
+SUSFS_REPO_CONFIG = {"repo_url": "https://gitlab.com/simonpunk/susfs4ksu.git"}
+SUKISU_PATCH_REPO_CONFIG = {"repo_url": "https://github.com/SukiSU-Nova/SukiSU_patch.git"}
+ANYKERNEL_CONFIG = {"repo_url": "https://github.com/WildKernels/AnyKernel3.git", "branch": "gki-2.0"}
 
 
 @dataclass(frozen=True)
