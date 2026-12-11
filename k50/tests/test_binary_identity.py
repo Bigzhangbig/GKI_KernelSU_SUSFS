@@ -11,7 +11,7 @@ import sys
 import unittest
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parents[1] / ".github/workflows/scripts"
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from kernel_binary_identity import verify_get_info_identity as check_identity
 from release_target import load_release_target

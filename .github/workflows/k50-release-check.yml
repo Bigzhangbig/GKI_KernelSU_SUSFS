@@ -3,7 +3,9 @@ name: Release checks
 on:
   push:
     branches: [main]
+    paths: ['k50/**', '.github/workflows/k50-*.yml']
   pull_request:
+    paths: ['k50/**', '.github/workflows/k50-*.yml']
   workflow_dispatch:
 
 permissions:
@@ -26,15 +28,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential linux-libc-dev git gh apksigner
       - name: Run regression tests
-        run: python -m unittest discover -s tests -v
+        run: python -m unittest discover -s k50/tests -v
       - name: Verify the latest official Release and its APK
-        run: python .github/workflows/scripts/build.py --dry-run --output-json release-check.json
+        run: python k50/scripts/build.py --dry-run --output-json release-check.json
       - name: Check actual pinned builtin C source and ABI
         run: |
           python - <<'PY'
           import subprocess
           import sys
-          sys.path.insert(0, '.github/workflows/scripts')
+          sys.path.insert(0, 'k50/scripts')
           from config import BuildConfig
           from kernel_builder import KernelBuilder
           builder = KernelBuilder(BuildConfig(), '/tmp/gki-release-contract')

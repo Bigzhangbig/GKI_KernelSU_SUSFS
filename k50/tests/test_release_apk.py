@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github/workflows/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_apk import inspect_release_apk, parse_binary_manifest, parse_manager_uapi
 
 

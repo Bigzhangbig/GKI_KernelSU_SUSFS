@@ -19,7 +19,7 @@
 
 当前是针对 5.10 builtin 的 r2 适配构建，完整身份为 **v4.3.0-r2-1cfa5734@builtin / 41150 / UAPI6 / features 17**。官方 `kernel/`、`uapi/`、`userspace/` 源码**原样使用，不做 fork 修改**；保留的只有两处构建胶水（见下节）。管理器后续更新不会自动改写该后端身份。若内核或接口发生变化，构建会停止，等待审查、适配与验证。
 
-已审查的后端配方位于 [.github/release-target.json](.github/release-target.json)。构建产物中的 `release-target.json` 则记录该次实际选中的正式 Release 和官方 APK 身份，供后续复验使用。
+已审查的后端配方位于 [k50/release-target.json](release-target.json)。构建产物中的 `release-target.json` 则记录该次实际选中的正式 Release 和官方 APK 身份，供后续复验使用。
 
 ## 为什么钉死版本 —— "fork 最新提交" ≠ 固定
 
@@ -56,14 +56,14 @@ anykernel_commit / release_commit / apk_sha256 / source_fingerprint
 
 ```bash
 # 校验最新正式 Release、源码接口和官方 APK；不克隆、编译内核
-python .github/workflows/scripts/build.py --dry-run --output-json release-check.json
+python k50/scripts/build.py --dry-run --output-json release-check.json
 
 # 完整构建；使用没有旧 out 目录和旧 ZIP 的工作目录
-python .github/workflows/scripts/build.py \
+python k50/scripts/build.py \
   --workspace /tmp/gki-release --output-json /tmp/gki-release/build-result.json
 
 # 回归检查
-python -m unittest discover -s tests -v
+python -m unittest discover -s k50/tests -v
 ```
 
 可设置 `GH_TOKEN` 访问 GitHub API。完整构建还需要工作流中列出的内核编译依赖和足够磁盘空间。

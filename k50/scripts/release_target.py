@@ -14,7 +14,7 @@ import tempfile
 
 from release_apk import inspect_release_apk
 
-RECIPE = Path(__file__).resolve().parents[2] / "release-target.json"
+RECIPE = Path(__file__).resolve().parents[1] / "release-target.json"
 OFFICIAL_REPOSITORY = "SukiSU-Ultra/SukiSU-Ultra"
 INTERACTION_PATHS = frozenset((
     "userspace/ksud/build.rs", "manager/app/build.gradle.kts",

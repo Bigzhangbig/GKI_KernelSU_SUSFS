@@ -12,8 +12,8 @@ from pathlib import Path
 
 MANIFEST_NAME = "release-manifest.json"
 RESOLVED_NAME = "release-resolved-manifest.xml"
-KSTAT_PATCH = Path(__file__).resolve().parent.parent / "patches/susfs-kstat-lifetime.patch"
-KSTAT_CONTRACT = Path(__file__).resolve().parents[3] / "tests/test_kstat_lifetime_contract.py"
+KSTAT_PATCH = Path(__file__).resolve().parents[1] / "patches/susfs-kstat-lifetime.patch"
+KSTAT_CONTRACT = Path(__file__).resolve().parents[1] / "tests/test_kstat_lifetime_contract.py"
 FUNCTIONS = ("do_get_info", "do_get_info_legacy", "do_report_event", "do_extension", "do_lookup_symbols")
 
 

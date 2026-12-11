@@ -662,11 +662,11 @@ def check_stacked_fixture(patch, hostcc=None):
 
 class KstatLifetimeContractTests(unittest.TestCase):
     def test_fixed_baseline_real_patch_and_runtime_mutations(self):
-        patch = Path(__file__).resolve().parents[1] / ".github/workflows/patches/susfs-kstat-lifetime.patch"
+        patch = Path(__file__).resolve().parents[1] / "patches/susfs-kstat-lifetime.patch"
         check_fixture(patch)
 
     def test_exact_upstream_stack_then_strict_local_patch(self):
-        patch = Path(__file__).resolve().parents[1] / ".github/workflows/patches/susfs-kstat-lifetime.patch"
+        patch = Path(__file__).resolve().parents[1] / "patches/susfs-kstat-lifetime.patch"
         check_stacked_fixture(patch)
 
 

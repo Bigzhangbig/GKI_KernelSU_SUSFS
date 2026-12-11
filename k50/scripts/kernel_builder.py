@@ -14,11 +14,11 @@ from dataclasses import asdict, dataclass, field
 from config import BuildConfig, SUSFS_REPO_CONFIG, SUKISU_PATCH_REPO_CONFIG, ANYKERNEL_CONFIG
 from release_target import resolve_latest_release
 
-RELEASE_PATCH = Path(__file__).resolve().parent.parent / "patches/sukisu-builtin-release.patch"
-COMMON_PATCH = Path(__file__).resolve().parent.parent / "patches/sukisu-common-uapi6.patch"
-KSTAT_PATCH = Path(__file__).resolve().parent.parent / "patches/susfs-kstat-lifetime.patch"
-RELEASE_CONTRACT = Path(__file__).resolve().parents[3] / "tests/release_contract.py"
-KSTAT_CONTRACT = Path(__file__).resolve().parents[3] / "tests/test_kstat_lifetime_contract.py"
+RELEASE_PATCH = Path(__file__).resolve().parents[1] / "patches/sukisu-builtin-release.patch"
+COMMON_PATCH = Path(__file__).resolve().parents[1] / "patches/sukisu-common-uapi6.patch"
+KSTAT_PATCH = Path(__file__).resolve().parents[1] / "patches/susfs-kstat-lifetime.patch"
+RELEASE_CONTRACT = Path(__file__).resolve().parents[1] / "tests/release_contract.py"
+KSTAT_CONTRACT = Path(__file__).resolve().parents[1] / "tests/test_kstat_lifetime_contract.py"
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)

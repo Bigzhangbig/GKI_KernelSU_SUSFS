@@ -32,7 +32,7 @@ jobs:
         run: df -h / /tmp "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v6
       - name: Verify build integration
-        run: python -m unittest discover -s tests -v
+        run: python -m unittest discover -s k50/tests -v
       - name: Configure ccache
         run: |
           mkdir -p ~/.ccache
@@ -49,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           workspace="/tmp/gki-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          python .github/workflows/scripts/build.py \
+          python k50/scripts/build.py \
             --workspace "$workspace" --output-json "$workspace/build-result.json"
       - name: Collect original kernel and exact build evidence
         run: |
@@ -70,7 +70,7 @@ jobs:
       - name: Verify packaged Image and export compact evidence
         id: inspect
         run: |
-          python .github/workflows/scripts/inspect_release.py \
+          python k50/scripts/inspect_release.py \
             --input original --kernel-only kernel-release --evidence evidence-release \
             --build-run-id "$GITHUB_RUN_ID"
       - name: Upload verified AnyKernel3 ZIP

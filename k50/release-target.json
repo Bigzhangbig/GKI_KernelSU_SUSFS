@@ -8,7 +8,7 @@
   "uapi": 6,
   "features": 17,
   "kernelsu_commit": "4bec532dd447e2852aa8932afa768255350c103a",
-  "susfs_commit": "6205b1e5c24710b3b07505a2e6984dbba7dcf6a6",
+  "susfs_commit": "b171b24ba026cd9e66f7f99b7ea4852d1bf9c916",
   "susfs_version": "2.4.0",
   "patch_commit": "4ee085a39e3c95e44c9cac7af040e83bf926e6fa",
   "common_commit": "f0826289c51653ee116c20c1dda9c87ad8a30636",

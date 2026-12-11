@@ -1,6 +1,7 @@
 name: K50 pinned kernel
 
 on:
+  workflow_dispatch:
   push:
     branches: [codex/k50-susfs-20261129]
 
@@ -21,16 +22,17 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: k50
     env:
       LC_ALL: C
       BUILD_WORKSPACE: /tmp/k50-build
-      PYTHONPATH: .github/workflows/scripts
+      PYTHONPATH: ${{ github.workspace }}/k50/scripts
     steps:
       - uses: actions/checkout@v6
       - name: Verify recipe
         run: |
           set -euo pipefail
-          cmp base-release-target.json .github/release-target.json
+          cmp base-release-target.json release-target.json
           python3 -m unittest discover -s tests -v
       - name: Download pinned official Manager
         env:
@@ -64,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 build-k50-inode-zram.py "$BUILD_WORKSPACE" package \
-            "$GITHUB_WORKSPACE/anykernel-template-sha256.json" |& tee logs/package.log
+            "$GITHUB_WORKSPACE/k50/anykernel-template-sha256.json" |& tee logs/package.log
           cd artifacts
           sha256sum -c SHA256SUMS.txt
           unzip -t ./*-AnyKernel3.zip
@@ -72,7 +74,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: k50-kernel
-          path: artifacts/
+          path: k50/artifacts/
           if-no-files-found: error
           retention-days: 14
       - name: Upload build logs
@@ -81,7 +83,7 @@ jobs:
         with:
           name: k50-build-logs
           path: |
-            logs/
-            base-release-target.json
-            gki-input-manifest.xml
+            k50/logs/
+            k50/base-release-target.json
+            k50/gki-input-manifest.xml
           retention-days: 14

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-SCRIPTS = Path(__file__).resolve().parents[1] / ".github/workflows/scripts"
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import artifact_checks as checks
 from release_target import load_release_target
