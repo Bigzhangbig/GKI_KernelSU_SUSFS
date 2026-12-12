@@ -1,0 +1,12 @@
+# 内核源码树与编译产物（数 GB，含 out/ 增量缓存、工具链软链、ccache、打包模板）
+# 复现构建所需的输入都在 inputs/，工作区本身不入库
+kernel_workspace/
+
+# 历史构建日志（仅存档，非复现输入）
+logs/
+
+# 上游源码 tarball（数百 MB，不入库；凭 commit JSON + SHA256 可重新下载校验）
+inputs/upstream/*.tar.gz
+
+# 本地改动备份（含旧树 diff，仅本机存档）
+inputs/local-changes-backup/
