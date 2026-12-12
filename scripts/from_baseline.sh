@@ -138,8 +138,10 @@ if [ "$STEP" = "build" ] || [ "$STEP" = "all" ]; then
 	echo "=== 6. build ==="
 	cd "$KERNEL_DIR"
 	export PATH="${CLANG_PATH:-}:${PATH}"
-	export KBUILD_BUILD_USER=harvey
-	export KBUILD_BUILD_HOST=ubuntu
+	export KBUILD_BUILD_USER=build-user
+	export KBUILD_BUILD_HOST=build-host
+	export KBUILD_BUILD_VERSION=1
+	export KBUILD_BUILD_TIMESTAMP="Mon Apr 17 20:50:58 UTC 2023"
 	make -j"$(nproc --all)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" 2>&1 | tail -40
 	ls -l out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
 	cd "$REPO_ROOT"
