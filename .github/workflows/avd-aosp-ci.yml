@@ -1,4 +1,4 @@
-name: Build SukiSU + SUSFS Kernel for AVD (Android 14)
+name: AVD AOSP Common Kernel (Legacy Reference)
 
 on:
   workflow_dispatch:

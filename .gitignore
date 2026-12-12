@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+
+k50/artifacts/
+k50/logs/
+k50/downloads/
+
+avd/kernel_workspace/
+avd/logs/

@@ -1,4 +1,4 @@
-name: Build Kernel
+name: AVD Build Kernel
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
     # by `config`, so a fork can keep one profile per device.
     inputs:
       config:
-        description: "Config file to build (path, relative to the repo root)"
+        description: "Config file to build (path, relative to avd/)"
         required: false
         default: "config.env"
         type: string
@@ -89,7 +89,7 @@ on:
 
 # Only one build per ref at a time; a newer run supersedes an older one.
 concurrency:
-  group: build-kernel-${{ github.ref }}-${{ inputs.config }}
+  group: avd-build-kernel-${{ github.ref }}-${{ inputs.config }}
   cancel-in-progress: true
 
 permissions:
@@ -100,6 +100,9 @@ jobs:
     name: Build ${{ inputs.config }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: avd
     outputs:
       device: ${{ steps.meta.outputs.device }}
       build_time: ${{ steps.meta.outputs.build_time }}
@@ -108,7 +111,7 @@ jobs:
       kernel_release: ${{ steps.meta.outputs.kernel_release }}
       susfs_version: ${{ steps.meta.outputs.susfs_version }}
     env:
-      WORKSPACE: ${{ github.workspace }}/kernel_workspace
+      WORKSPACE: ${{ github.workspace }}/avd/kernel_workspace
       CONFIG_ENV: ${{ inputs.config }}
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
@@ -209,14 +212,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.KERNEL_IMAGE_NAME }}${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
-          path: kernel_workspace/android-kernel/out/arch/${{ env.ARCH }}/boot/${{ env.KERNEL_IMAGE_NAME }}
+          path: avd/kernel_workspace/android-kernel/out/arch/${{ env.ARCH }}/boot/${{ env.KERNEL_IMAGE_NAME }}
           if-no-files-found: error
 
       - name: Upload AnyKernel3
         uses: actions/upload-artifact@v7
         with:
           name: AnyKernel3${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
-          path: kernel_workspace/AnyKernel3/*
+          path: avd/kernel_workspace/AnyKernel3/*
           if-no-files-found: error
 
       - name: Upload DTBO image
@@ -224,14 +227,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: dtbo-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
-          path: kernel_workspace/android-kernel/out/arch/${{ env.ARCH }}/boot/dtbo.img
+          path: avd/kernel_workspace/android-kernel/out/arch/${{ env.ARCH }}/boot/dtbo.img
 
       - name: Upload boot image
         if: env.MAKE_BOOT_IMAGE_IS_OK == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: boot${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
-          path: kernel_workspace/boot.img
+          path: avd/kernel_workspace/boot.img
 
   # Publishing is a separate job so the build itself runs with a read-only
   # token; only this job gets contents:write, and only when asked for.

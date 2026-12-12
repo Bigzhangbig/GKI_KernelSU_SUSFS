@@ -1,10 +1,10 @@
-name: CI
+name: AVD CI
 
 on:
   push:
-    paths: ['scripts/**', 'patches/**', '.github/workflows/**', 'config.env', 'config/**']
+    paths: ['avd/scripts/**', 'avd/patches/**', 'avd/config.env', 'avd/config/**', '.github/workflows/avd-*.yml']
   pull_request:
-    paths: ['scripts/**', 'patches/**', '.github/workflows/**', 'config.env', 'config/**']
+    paths: ['avd/scripts/**', 'avd/patches/**', 'avd/config.env', 'avd/config/**', '.github/workflows/avd-*.yml']
   workflow_dispatch:
 
 permissions:
@@ -14,6 +14,9 @@ jobs:
   lint:
     name: Lint scripts and workflows
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: avd
     steps:
       - uses: actions/checkout@v7
 
@@ -26,6 +29,7 @@ jobs:
           shellcheck --severity=warning --external-sources scripts/*.sh patches/*.sh
 
       - name: actionlint
+        working-directory: .
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
           ./actionlint -color
