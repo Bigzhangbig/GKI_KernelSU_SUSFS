@@ -1,0 +1,119 @@
+name: Build SukiSU + SUSFS Kernel for AVD (Android 14)
+
+on:
+  workflow_dispatch:
+    inputs:
+      KERNEL_BRANCH:
+        description: 'AOSP Common Kernel Branch'
+        required: true
+        default: 'android14-6.1'
+      SUSFS_BRANCH:
+        description: 'SUSFS Branch'
+        required: true
+        default: 'gki-android14-6.1'
+      ENABLE_KPM:
+        description: 'Enable KernelPatch Module (KPM)'
+        required: true
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 8192
+          temp-reserve-mb: 2048
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git ccache automake flex lzop bison gperf build-essential zip curl zlib1g-dev \
+            libncurses5-dev libgl1-mesa-dev libxml2-utils xsltproc fontconfig libssl-dev \
+            bc libelf-dev python3 libarchive-tools bc tar
+
+      - name: Setup AOSP repo tool
+        run: |
+          mkdir -p ~/bin
+          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
+
+      - name: Sync AOSP Common Kernel 6.1
+        run: |
+          mkdir -p android-kernel && cd android-kernel
+          repo init -u https://android.googlesource.com/kernel/manifest -b common-${{ github.event.inputs.KERNEL_BRANCH }} --depth=1
+          repo sync -c -j$(nproc) --no-tags --no-clone-bundle
+
+      - name: Setup SukiSU-Ultra and SUSFS
+        run: |
+          cd android-kernel/common
+          # 1. Integrate SukiSU-Ultra
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -
+          
+          # 2. Integrate SUSFS patches
+          git clone -b ${{ github.event.inputs.SUSFS_BRANCH }} https://gitlab.com/simonpunk/susfs4ksu.git ../susfs4ksu
+          cp ../susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch ./KernelSU/
+          cp ../susfs4ksu/kernel_patches/fs/* ./fs/
+          cp ../susfs4ksu/kernel_patches/include/linux/* ./include/linux/
+          
+          cd KernelSU
+          patch -p1 < 10_enable_susfs_for_ksu.patch || true
+          cd ..
+
+          # 3. Apply VirtIO built-in config overrides for AVD Goldfish/Ranchu
+          cat << 'EOF' >> arch/arm64/configs/gki_defconfig
+          # Built-in VirtIO & Goldfish Drivers for AVD Emulator
+          CONFIG_VIRTIO=y
+          CONFIG_VIRTIO_PCI=y
+          CONFIG_VIRTIO_PCI_LEGACY=y
+          CONFIG_VIRTIO_PCI_MODERN_DEV=y
+          CONFIG_VIRTIO_BALLOON=y
+          CONFIG_VIRTIO_BLK=y
+          CONFIG_VIRTIO_NET=y
+          CONFIG_VIRTIO_CONSOLE=y
+          CONFIG_VIRTIO_INPUT=y
+          CONFIG_DRM_VIRTIO_GPU=y
+          CONFIG_GOLDFISH_PIPE=y
+          CONFIG_GOLDFISH_SYNC=y
+          CONFIG_GOLDFISH_BATTERY=y
+
+          # SukiSU & SUSFS Features
+          CONFIG_KSU=y
+          CONFIG_KSU_SUSFS=y
+          CONFIG_KSU_SUSFS_SUS_MOUNT=y
+          CONFIG_KSU_SUSFS_SUS_KSTAT=y
+          CONFIG_KSU_SUSFS_SUS_OVERLAYFS=y
+          CONFIG_KSU_SUSFS_TRY_UMOUNT=y
+          CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+          CONFIG_KSU_SUSFS_ENABLE_LOG=y
+          CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+          CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+          CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+          CONFIG_KSU_SUSFS_SUS_SU=y
+          EOF
+
+      - name: Build Kernel Image
+        run: |
+          cd android-kernel
+          LTO=thin ./build/build.sh
+
+      - name: Prepare Artifacts
+        run: |
+          mkdir -p output
+          cp android-kernel/out/android14-6.1/dist/Image output/Image
+          cp output/Image output/kernel-ranchu
+          cd output
+          tar -czvf avd-sukisu-susfs-kernel-arm64.tar.gz Image kernel-ranchu
+
+      - name: Upload Kernel Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: avd-sukisu-susfs-kernel-arm64
+          path: output/avd-sukisu-susfs-kernel-arm64.tar.gz
