@@ -19,7 +19,7 @@ from release_apk import inspect_release_apk, parse_binary_manifest, parse_manage
 
 
 def manifest(utf8=True, duplicate=False):
-    strings = ["manifest", "package", "com.sukisu.ultra", "versionCode", "versionName",
+    strings = ["manifest", "package", "com.sukisu.nova", "versionCode", "versionName",
                "v4.2.1", "http://schemas.android.com/apk/res/android"]
     offsets, data = [], b""
     for value in strings:
@@ -47,7 +47,7 @@ def manager_elf(code=None, duplicate=False):
     # A small ELF64 shared library with real section/symbol table layouts.
     if code is None:
         code = struct.pack("<II", 0x528000a0, 0xd65f03c0)  # mov w0,#5; ret
-    name = b"Java_com_sukisu_ultra_Natives_getManagerUAPIVersion"
+    name = b"Java_com_sukisu_nova_Natives_getManagerUAPIVersion"
     names = b"\0.shstrtab\0.dynstr\0.dynsym\0.text\0"
     strings = b"\0" + name + b"\0"
     symbols = bytes(24) + struct.pack("<IBBHQQ", 1, 0x12, 0, 4, 0x1000, len(code))
@@ -74,7 +74,7 @@ class BinaryMetadataTests(unittest.TestCase):
     def test_manifest_utf8_and_utf16(self):
         for utf8 in (True, False):
             self.assertEqual(parse_binary_manifest(manifest(utf8)),
-                             {"package": "com.sukisu.ultra", "version_name": "v4.2.1",
+                             {"package": "com.sukisu.nova", "version_name": "v4.2.1",
                               "version_code": 40994})
 
     def test_manifest_rejects_truncation_invalid_pool_and_duplicate_attributes(self):
@@ -181,7 +181,7 @@ class NativeLibrarySelectionTests(unittest.TestCase):
         wrong_symbol = manager_elf().replace(b"getManagerUAPIVersion", b"getUnknownUAPIVersion")
         for libraries in ({"lib/arm64-v8a/libkernelsu.so": wrong_symbol},
                           {"lib/arm64-v8a/libdecoy.so": wrong_symbol +
-                           b"Java_com_sukisu_ultra_Natives_getManagerUAPIVersion\0"},
+                           b"Java_com_sukisu_nova_Natives_getManagerUAPIVersion\0"},
                           {"lib/x86_64/libkernelsu.so": manager_elf()},
                           {"assets/libkernelsu.so": manager_elf()}):
             with self.subTest(libraries=list(libraries)), self.assertRaisesRegex(ValueError, "Missing.*UAPI"):
@@ -205,22 +205,14 @@ class OfficialApkIntegration(unittest.TestCase):
     def test_real_official_apk_signature_metadata_and_machine_code(self):
         result = inspect_release_apk(Path(os.environ["RELEASE_APK_FIXTURE"]))
         official = {
-            "c7f69280cf468e8415c585ff31f963d0147386831217a1e89b822afddc5f40ed":
-                ("v4.2.1", 40994, 5),
-            "73a0a2d91f06445ac841ea81ea600f0ae9d3997cbf45e58aaa27b9a600779dcb":
-                ("v4.2.1-r1", 41049, 6),
-            "f60ba9fd7c3d8fe3966d7641ab755176f80100bcb8e9fa28d48856ecf931f464":
-                ("v4.2.1-r2", 41068, 6),
-            "a928eb57ad34b105233f92dcd55e54dd883482e417970276329a7d0f0979e212":
-                ("v4.3.0", 41100, 6),
-            "79a0db803e1f0bb952760f19250e5fc92566e2569581e4123c9db0b5e3c46bb9":
-                ("v4.3.0-r1", 41140, 6),
-            "6fe64e7bcf9fd768c58f46afea2f27ee9fb85d2783472a7e81334df21e700636":
-                ("v4.3.0-r2", 41150, 6)}
+            "01e24cd8dd07a9bcec24f1561ce862656e9d6f10858388e1ce1973f331aa9cb6":
+                ("v3.0.0", 35000, 6),
+            "e2ef30dff7be55b8e08dcf6c4be02dd6d1596450522d2b2fca357101d0ac1a7f":
+                ("v3.0.1", 35203, 7)}
         self.assertIn(result["sha256"], official, "Unreviewed official APK fixture")
         name, code, uapi = official[result["sha256"]]
         self.assertEqual(result, {
-            "package": "com.sukisu.ultra", "version_name": name, "version_code": code,
+            "package": "com.sukisu.nova", "version_name": name, "version_code": code,
             "uapi": uapi, "certificate_sha256": "947ae944f3de4ed4c21a7e4f7953ecf351bfa2b36239da37a34111ad29993eef",
             "sha256": result["sha256"]})
 

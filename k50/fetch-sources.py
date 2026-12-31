@@ -19,7 +19,7 @@ for project in ET.parse(delivery / "gki-input-manifest.xml").findall("project"):
         project.attrib["revision"],
     ))
 projects.extend([
-    (kernel_dir / "KernelSU", "https://github.com/SukiSU-Nova/SukiSU-Nova.git", target["kernelsu_commit"]),
+    (kernel_dir / "KernelSU", "https://git.nya.shirkneko.top:20003/shirkneko/SukiSU.git", target["kernelsu_commit"]),
     (workspace / "susfs4ksu", "https://gitlab.com/simonpunk/susfs4ksu.git", target["susfs_commit"]),
     (workspace / "SukiSU_patch", "https://github.com/SukiSU-Nova/SukiSU_patch.git", target["patch_commit"]),
     (workspace / "AnyKernel3", "https://github.com/WildKernels/AnyKernel3.git", target["anykernel_commit"]),

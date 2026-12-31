@@ -17,6 +17,9 @@ from release_target import resolve_latest_release
 RELEASE_PATCH = Path(__file__).resolve().parents[1] / "patches/sukisu-builtin-release.patch"
 COMMON_PATCH = Path(__file__).resolve().parents[1] / "patches/sukisu-common-uapi6.patch"
 KSTAT_PATCH = Path(__file__).resolve().parents[1] / "patches/susfs-kstat-lifetime.patch"
+KALLSYMS_PATCH = Path(__file__).resolve().parents[1] / "patches/susfs-kallsyms-hide-fix.patch"
+SUSFS_KSU_PATCH = Path(__file__).resolve().parents[1] / "patches/susfs-ksu-enable.patch"
+SELINUX_HIDE_FIX_PATCH = Path(__file__).resolve().parents[1] / "patches/selinux-hide-cfi-fix.patch"
 RELEASE_CONTRACT = Path(__file__).resolve().parents[1] / "tests/release_contract.py"
 KSTAT_CONTRACT = Path(__file__).resolve().parents[1] / "tests/test_kstat_lifetime_contract.py"
 
@@ -249,22 +252,32 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
 
     def add_kernelsu(self):
         ksu_dir = self.work_dir / "KernelSU"
-        for source in (ksu_dir, self.work_dir / "common"):
+        common_dir = self.work_dir / "common"
+        for source in (ksu_dir, common_dir):
             if source.exists():
                 self._assert_git_clean(source)
         self._chdir(self.work_dir)
         commit = self.config.target.kernelsu_commit
-        setup_url = f"https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/{commit}/kernel/setup.sh"
-        setup_file = self.work_dir / "sukisu-setup.sh"
-        self._run_cmd(f"curl -fLSs {shlex.quote(setup_url)} -o {shlex.quote(str(setup_file))}")
-        self._run_cmd(f"bash {shlex.quote(str(setup_file))} {commit}")
-        ksu_dir = self.work_dir / "KernelSU"
-        if not ksu_dir.is_dir():
-            raise RuntimeError("KernelSU setup did not create the pinned source tree")
-        self._assert_git_clean(ksu_dir)
-        self._chdir(ksu_dir)
-        self._run_cmd(f"git checkout {commit}")
+        ksu_dir.mkdir(parents=True, exist_ok=True)
+        self._run_cmd(f"git -C {shlex.quote(str(ksu_dir))} init -q")
+        self._run_cmd(
+            f"git -C {shlex.quote(str(ksu_dir))} -c http.version=HTTP/1.1 fetch --depth=1 --no-tags "
+            f"https://git.nya.shirkneko.top:20003/shirkneko/SukiSU.git {commit}"
+        )
+        self._run_cmd(f"git -C {shlex.quote(str(ksu_dir))} checkout --detach {commit}")
         self._assert_git_head(ksu_dir, commit)
+        self._assert_git_clean(ksu_dir)
+        drivers = common_dir / "drivers"
+        symlink = drivers / "kernelsu"
+        if not symlink.exists():
+            symlink.symlink_to("../../KernelSU/kernel")
+        makefile = drivers / "Makefile"
+        if "kernelsu/" not in makefile.read_text():
+            with makefile.open("a") as f:
+                f.write("\nobj-$(CONFIG_KSU) += kernelsu/\n")
+        kconfig = drivers / "Kconfig"
+        if "drivers/kernelsu/Kconfig" not in kconfig.read_text():
+            kconfig.write_text(kconfig.read_text().replace("endmenu\n", 'source "drivers/kernelsu/Kconfig"\nendmenu\n'))
         self._chdir(self.work_dir)
 
     @property
@@ -280,31 +293,48 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
         header = ksu_dir / "kernel/include/uapi/supercall.h"
         if not self._pinned_patch.is_file():
             raise RuntimeError(f"Required builtin patch is missing: {self._pinned_patch}")
-        if not header.is_file() or not re.search(rf'DECLARE\(__u32, KERNEL_SU_UAPI_VERSION, {self.config.target.uapi}\)', header.read_text()):
+        if not SUSFS_KSU_PATCH.is_file():
+            raise RuntimeError(f"Required KernelSU SUSFS integration patch is missing: {SUSFS_KSU_PATCH}")
+        if not header.is_file() or not re.search(
+                rf'(?:#define\s+KERNEL_SU_UAPI_VERSION\s+|KERNEL_SU_UAPI_VERSION\s*=\s*){self.config.target.uapi}\b',
+                header.read_text()):
             raise RuntimeError("Pinned KernelSU source is not the expected native UAPI baseline")
         self._chdir(ksu_dir)
         patch = shlex.quote(str(self._pinned_patch))
         self._run_cmd(f"git apply --check {patch}")
         self._run_cmd(f"git apply {patch}")
-        makefile = ksu_dir / "kernel/Makefile"
-        old_line = "KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) - $(VERSION_OFFSET)),13000)"
-        content = makefile.read_text()
+        kbuild = ksu_dir / "kernel/Kbuild"
+        old_line = "KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) + $(VERSION_OFFSET)),$(VERSION_BASE))"
+        content = kbuild.read_text()
         if content.count(old_line) != 1:
-            raise RuntimeError("Pinned KernelSU Makefile version formula changed")
+            raise RuntimeError("Pinned KernelSU Kbuild version formula changed")
         content = content.replace(old_line, f"KSU_VERSION     := {self.config.target.version}")
-        tag_line = "VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),3.0.0)"
+        tag_line = "VERSION_TAG     := $(or $(KSU_RELEASE_VER),$(git_latest_tag),3.0.0)"
         full_line = "KSU_VERSION_FULL := $(if $(call git_short_sha),v$(VERSION_TAG)-$(call git_short_sha)@$(call git_branch),v$(VERSION_TAG)-$(REPO_NAME)-unknown@unknown)"
         if content.count(tag_line) != 1 or content.count(full_line) != 1:
-            raise RuntimeError("Pinned release Makefile version tag formula changed")
+            raise RuntimeError("Pinned release Kbuild version tag formula changed")
         content = content.replace(tag_line, f"VERSION_TAG     := {self.config.target.backend_tag.removeprefix('v')}")
         content = content.replace(full_line, f"KSU_VERSION_FULL := {self.config.target.full_version}")
         # Disable the otherwise eagerly evaluated releases/latest request, too.
-        content, count = re.subn(r"(?m)^KSU_GITHUB_VER\s*:= \$\(shell .*?/releases/latest.*$",
-                                 f"KSU_GITHUB_VER   := {self.config.target.backend_tag.removeprefix('v')}", content)
+        content, count = re.subn(r"(?m)^KSU_RELEASE_VER\s*:= \$\(shell .*?/releases/latest.*$",
+                                 f"KSU_RELEASE_VER  := {self.config.target.backend_tag.removeprefix('v')}", content)
         if count != 1:
-            raise RuntimeError("Pinned release Makefile release lookup changed")
-        makefile.write_text(content)
+            raise RuntimeError("Pinned release Kbuild release lookup changed")
+        kbuild.write_text(content)
+        susfs_ksu_patch = shlex.quote(str(SUSFS_KSU_PATCH))
+        self._run_cmd(f"git apply --check {susfs_ksu_patch}")
+        self._run_cmd(f"git apply {susfs_ksu_patch}")
+        self.apply_selinux_hide_fix_patch()
         self._chdir(self.work_dir)
+
+
+    def apply_selinux_hide_fix_patch(self):
+        if not SELINUX_HIDE_FIX_PATCH.is_file():
+            raise RuntimeError(f"Required SELinux hide fix patch is missing: {SELINUX_HIDE_FIX_PATCH}")
+        self._chdir(self.work_dir / "KernelSU")
+        patch = shlex.quote(str(SELINUX_HIDE_FIX_PATCH))
+        self._run_cmd(f"git apply --check {patch}")
+        self._run_cmd(f"git apply {patch}")
 
 
     def test_pinned_contract(self):
@@ -363,6 +393,14 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
             raise RuntimeError(f"Required KSTAT lifetime patch is missing: {KSTAT_PATCH}")
         self._chdir(self.work_dir / "common")
         patch = shlex.quote(str(KSTAT_PATCH))
+        self._run_cmd(f"git apply --check {patch}")
+        self._run_cmd(f"git apply {patch}")
+
+    def apply_kallsyms_hide_patch(self):
+        if not KALLSYMS_PATCH.is_file():
+            raise RuntimeError(f"Required kallsyms hide patch is missing: {KALLSYMS_PATCH}")
+        self._chdir(self.work_dir / "common")
+        patch = shlex.quote(str(KALLSYMS_PATCH))
         self._run_cmd(f"git apply --check {patch}")
         self._run_cmd(f"git apply {patch}")
 
@@ -483,7 +521,7 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
         def git_head(path: Path) -> str:
             return self._run_cmd(f"git -C {shlex.quote(str(path))} rev-parse HEAD", capture_output=True).stdout.strip()
 
-        makefile = self.work_dir / "KernelSU/kernel/Makefile"
+        kbuild_file = self.work_dir / "KernelSU/kernel/Kbuild"
         setup_file = self.work_dir / "sukisu-setup.sh"
         resolved_manifest = self.work_dir / f"{self.config.target.name}-resolved-manifest.xml"
         manifest = {
@@ -511,11 +549,14 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
             "source_patch_sha256": hashlib.sha256(self._pinned_patch.read_bytes()).hexdigest(),
             "common_compatibility_patch_sha256": hashlib.sha256(COMMON_PATCH.read_bytes()).hexdigest(),
             "kstat_lifetime_patch_sha256": hashlib.sha256(KSTAT_PATCH.read_bytes()).hexdigest(),
+            "kallsyms_hide_patch_sha256": hashlib.sha256(KALLSYMS_PATCH.read_bytes()).hexdigest(),
             "kstat_lifetime_contract_sha256": hashlib.sha256(KSTAT_CONTRACT.read_bytes()).hexdigest(),
             "source_contract_sha256": hashlib.sha256(self._pinned_contract.read_bytes()).hexdigest(),
-            "setup_script_sha256": hashlib.sha256(setup_file.read_bytes()).hexdigest(),
-            "kernel_makefile_sha256": hashlib.sha256(makefile.read_bytes()).hexdigest(),
-            "kernel_makefile_version_change": f"replace upstream LOCAL_COUNT formula with KSU_VERSION := {self.config.target.version}",
+            "setup_script_sha256": hashlib.sha256(setup_file.read_bytes()).hexdigest() if setup_file.is_file() else None,
+            "kernel_kbuild_sha256": hashlib.sha256(kbuild_file.read_bytes()).hexdigest(),
+            "susfs_ksu_patch_sha256": hashlib.sha256(SUSFS_KSU_PATCH.read_bytes()).hexdigest(),
+            "selinux_hide_fix_patch_sha256": hashlib.sha256(SELINUX_HIDE_FIX_PATCH.read_bytes()).hexdigest(),
+            "kernel_kbuild_version_change": f"replace upstream LOCAL_COUNT formula with KSU_VERSION := {self.config.target.version}",
             "build_config": self.config.to_dict(),
         }
         (self.work_dir / f"{self.config.target.name}-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -672,6 +713,7 @@ CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
             self.apply_susfs_patches()
             self.apply_sukisu_patches()
             self.apply_kstat_lifetime_patch()
+            self.apply_kallsyms_hide_patch()
             self.apply_task_mmu_fixes()
             self.configure_kernel()
             self.verify_pinned_sources()

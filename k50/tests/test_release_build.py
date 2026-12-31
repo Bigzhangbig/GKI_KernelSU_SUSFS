@@ -38,9 +38,9 @@ class ReleaseBuildTests(unittest.TestCase):
 
     def test_default_recipe_is_the_only_supported_target(self):
         target = self.builder.config.target
-        self.assertEqual(target.kernelsu_commit, "4bec532dd447e2852aa8932afa768255350c103a")
-        self.assertEqual((target.version, target.uapi), (30007, 6))
-        self.assertEqual(self.builder.config.to_dict()["release_tag"], "v4.3.0-r2")
+        self.assertEqual(target.kernelsu_commit, "c8051be35821675e3ccda269f7743a3b840d1144")
+        self.assertEqual((target.version, target.uapi), (35207, 7))
+        self.assertEqual(self.builder.config.to_dict()["release_tag"], "v3.0.1")
         self.assertEqual((self.builder.config.android_version, self.builder.config.kernel_version,
                           self.builder.config.sub_level, self.builder.config.os_patch_level,
                           self.builder.config.revision), ("android12", "5.10", "209", "2024-05", "r13"))
@@ -62,16 +62,16 @@ class ReleaseBuildTests(unittest.TestCase):
         from dataclasses import replace
         baseline = self.builder.config.target
         latest = replace(baseline, tag="v4.2.2", release_commit="a" * 40,
-                         manager_version=40995, apk_name="SukiSU_v4.2.2_40995-release.apk",
+                         manager_version=40995, apk_name="SukiSU_Nova_v4.2.2_40995-release.apk",
                          apk_sha256="b" * 64)
         config_for_latest = release_config(target=latest)
         with patch.object(build, "resolve_latest_release", return_value=latest) as resolve:
             selected = build.create_build_config(argparse.Namespace())
         resolve.assert_called_once_with()
         self.assertEqual(selected.target, latest)
-        self.assertEqual(config_for_latest.target.version, 30007)
-        self.assertEqual(config_for_latest.target.backend_tag, "v3.0.0")
-        self.assertEqual(config_for_latest.target.full_version, "v3.0.0-4bec532d@builtin")
+        self.assertEqual(config_for_latest.target.version, 35207)
+        self.assertEqual(config_for_latest.target.backend_tag, "v3.0.1")
+        self.assertEqual(config_for_latest.target.full_version, "v3.0.1-c8051be3@builtin")
         self.assertEqual(config_for_latest.to_dict()["manager_version"], 40995)
         for field_name in ("kernelsu_commit", "common_commit", "susfs_commit", "patch_commit", "anykernel_commit"):
             with self.subTest(field=field_name), self.assertRaises(ValueError):
@@ -83,7 +83,7 @@ class ReleaseBuildTests(unittest.TestCase):
     def test_changed_latest_release_cannot_replace_the_selected_snapshot_mid_build(self):
         from dataclasses import replace
         different = replace(self.builder.config.target, tag="v4.2.2", release_commit="a" * 40,
-                            manager_version=40995, apk_name="SukiSU_v4.2.2_40995-release.apk",
+                            manager_version=40995, apk_name="SukiSU_Nova_v4.2.2_40995-release.apk",
                             apk_sha256="b" * 64)
         with patch.object(build, "resolve_latest_release", return_value=different):
             with self.assertRaisesRegex(ValueError, "does not match"):
@@ -111,7 +111,7 @@ class ReleaseBuildTests(unittest.TestCase):
         with patch.object(build, "resolve_latest_release", return_value=self.builder.config.target):
             result = build.build_single(release_config(), self.temp.name, dry_run=True)
         self.assertTrue(result.success)
-        self.assertEqual(result.config.target.tag, "v4.3.0-r2")
+        self.assertEqual(result.config.target.tag, "v3.0.1")
 
     def test_direct_build_rejects_unadapted_release_before_clone(self):
         with patch.object(kernel_builder, "resolve_latest_release", side_effect=ValueError("unadapted Release")), \
@@ -122,7 +122,7 @@ class ReleaseBuildTests(unittest.TestCase):
         clone.assert_not_called()
 
     def test_missing_and_invalid_patch_are_fatal(self):
-        self.write("KernelSU/kernel/include/uapi/supercall.h", "DECLARE(__u32, KERNEL_SU_UAPI_VERSION, 6);\n")
+        self.write("KernelSU/kernel/include/uapi/supercall.h", "static const __u32 KERNEL_SU_UAPI_VERSION = 7;\n")
         missing = Path(self.temp.name) / "missing.patch"
         with patch.object(kernel_builder, "RELEASE_PATCH", missing):
             with self.assertRaisesRegex(RuntimeError, "patch is missing"):
@@ -262,49 +262,61 @@ class ReleaseBuildTests(unittest.TestCase):
                 self.builder._assert_git_head(Path("KernelSU"), self.builder.config.target.kernelsu_commit)
 
     def test_setup_download_and_checkout_use_new_exact_pin(self):
-        (self.builder.work_dir / "KernelSU").mkdir()
+        self.write("common/drivers/Makefile", "obj-y += base/\n")
+        self.write("common/drivers/Kconfig", "menu \"Drivers\"\nendmenu\n")
         with patch.object(self.builder, "_run_cmd") as run, \
                 patch.object(self.builder, "_assert_git_head") as verify, \
                 patch.object(self.builder, "_assert_git_clean"):
             self.builder.add_kernelsu()
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertIn(self.builder.config.target.kernelsu_commit, commands[0])
-        self.assertIn(self.builder.config.target.kernelsu_commit, commands[1])
-        self.assertEqual(commands[2], f"git checkout {self.builder.config.target.kernelsu_commit}")
-        verify.assert_called_once_with(self.builder.work_dir / "KernelSU", self.builder.config.target.kernelsu_commit)
+        commit = self.builder.config.target.kernelsu_commit
+        self.assertIn("init -q", commands[0])
+        self.assertIn("git.nya.shirkneko.top:20003/shirkneko/SukiSU.git", commands[1])
+        self.assertIn(commit, commands[1])
+        self.assertIn(f"checkout --detach {commit}", commands[2])
+        self.assertTrue((self.builder.work_dir / "common/drivers/kernelsu").is_symlink())
+        verify.assert_called_once_with(self.builder.work_dir / "KernelSU", commit)
 
     def test_manager_only_release_keeps_native_uapi_and_rejects_older_baseline(self):
         from dataclasses import replace
+        import difflib
         self.builder.config = release_config(target=replace(
             self.builder.config.target, tag="v4.2.2", release_commit="a" * 40,
-            manager_version=40995, apk_name="SukiSU_v4.2.2_40995-release.apk", apk_sha256="b" * 64))
+            manager_version=40995, apk_name="SukiSU_Nova_v4.2.2_40995-release.apk", apk_sha256="b" * 64))
         header = self.write("KernelSU/kernel/include/uapi/supercall.h",
-                            "DECLARE(__u32, KERNEL_SU_UAPI_VERSION, 6);\n")
-        makefile = self.write("KernelSU/kernel/Makefile",
-                             "KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) - $(VERSION_OFFSET)),13000)\n"
-                             "VERSION_TAG     := $(or $(KSU_GITHUB_VER),$(git_latest_tag),3.0.0)\n"
+                            "static const __u32 KERNEL_SU_UAPI_VERSION = 7;\n")
+        kbuild = self.write("KernelSU/kernel/Kbuild",
+                             "KSU_VERSION     := $(if $(LOCAL_COUNT),$(shell expr $(VERSION_BASE) + $(LOCAL_COUNT) + $(VERSION_OFFSET)),$(VERSION_BASE))\n"
+                             "VERSION_TAG     := $(or $(KSU_RELEASE_VER),$(git_latest_tag),3.0.0)\n"
                              "KSU_VERSION_FULL := $(if $(call git_short_sha),v$(VERSION_TAG)-$(call git_short_sha)@$(call git_branch),v$(VERSION_TAG)-$(REPO_NAME)-unknown@unknown)\n"
-                             'KSU_GITHUB_VER   := $(shell $(CURL_BIN) -s "$(GITHUB_API_BASE)/releases/latest" 2>/dev/null)\n')
+                             'KSU_RELEASE_VER  := $(shell $(CURL_BIN) -s "$(RELEASE_API_BASE)/releases/latest" 2>/dev/null)\n')
+        marker = self.write("KernelSU/kernel/susfs-marker", "before\n")
         patch_file = Path(self.temp.name) / "release.patch"
-        import difflib
-        original_makefile = makefile.read_text()
+        original_kbuild = kbuild.read_text()
         patch_file.write_text(''.join(difflib.unified_diff(
-            original_makefile.splitlines(True),
-            ('# audited source patch\n' + original_makefile).splitlines(True),
-            fromfile='a/kernel/Makefile', tofile='b/kernel/Makefile')))
+            original_kbuild.splitlines(True),
+            ('# audited source patch\n' + original_kbuild).splitlines(True),
+            fromfile='a/kernel/Kbuild', tofile='b/kernel/Kbuild')))
+        susfs_patch = Path(self.temp.name) / "susfs-ksu.patch"
+        susfs_patch.write_text(''.join(difflib.unified_diff(
+            marker.read_text().splitlines(True), ["after\n"],
+            fromfile='a/kernel/susfs-marker', tofile='b/kernel/susfs-marker')))
         original_header = header.read_bytes()
-        with patch.object(kernel_builder, "RELEASE_PATCH", patch_file):
+        with patch.object(kernel_builder, "RELEASE_PATCH", patch_file), \
+                patch.object(kernel_builder, "SUSFS_KSU_PATCH", susfs_patch), \
+                patch.object(self.builder, "apply_selinux_hide_fix_patch"):
             self.builder.apply_pinned_patch()
         self.assertEqual(header.read_bytes(), original_header)
-        self.assertIn("KSU_VERSION     := 30007\n", makefile.read_text())
-        self.assertIn("VERSION_TAG     := 3.0.0\n", makefile.read_text())
-        self.assertIn("KSU_VERSION_FULL := v3.0.0-4bec532d@builtin\n", makefile.read_text())
-        self.assertNotIn("/releases/latest", makefile.read_text())
-        self.assertIn("KSU_GITHUB_VER   := 3.0.0\n", makefile.read_text())
-        self.assertNotIn("4.3.1", makefile.read_text())
-        self.assertNotIn("41101", makefile.read_text())
-        header.write_text("DECLARE(__u32, KERNEL_SU_UAPI_VERSION, 5);\n")
+        self.assertIn("KSU_VERSION     := 35207\n", kbuild.read_text())
+        self.assertIn("VERSION_TAG     := 3.0.1\n", kbuild.read_text())
+        self.assertIn("KSU_VERSION_FULL := v3.0.1-c8051be3@builtin\n", kbuild.read_text())
+        self.assertNotIn("/releases/latest", kbuild.read_text())
+        self.assertIn("KSU_RELEASE_VER  := 3.0.1\n", kbuild.read_text())
+        self.assertEqual(marker.read_text(), "after\n")
+        header.write_text("static const __u32 KERNEL_SU_UAPI_VERSION = 5;\n")
         with patch.object(kernel_builder, "RELEASE_PATCH", patch_file), \
+                patch.object(kernel_builder, "SUSFS_KSU_PATCH", susfs_patch), \
+                patch.object(self.builder, "apply_selinux_hide_fix_patch"), \
                 patch.object(self.builder, "_run_cmd") as run:
             with self.assertRaisesRegex(RuntimeError, "native UAPI baseline"):
                 self.builder.apply_pinned_patch()
@@ -386,7 +398,7 @@ class ReleaseBuildTests(unittest.TestCase):
         names = ("_verify_latest_release", "clone_repositories", "setup_repo_tool",
                  "init_and_sync_kernel", "add_kernelsu", "apply_pinned_patch", "test_pinned_contract",
                  "apply_susfs_patches", "apply_sukisu_patches", "apply_kstat_lifetime_patch",
-                 "apply_task_mmu_fixes", "configure_kernel", "verify_pinned_sources",
+                 "apply_kallsyms_hide_patch", "apply_task_mmu_fixes", "configure_kernel", "verify_pinned_sources",
                  "configure_kernel_name", "show_kernel_config", "build_kernel")
         for failure in ("apply_kstat_lifetime_patch", "build_kernel"):
             calls.clear()
@@ -403,10 +415,11 @@ class ReleaseBuildTests(unittest.TestCase):
             self.assertIn("controlled stop", result.message)
             self.assertEqual(calls[calls.index("apply_sukisu_patches") + 1], "apply_kstat_lifetime_patch")
             if failure == "apply_kstat_lifetime_patch":
+                self.assertNotIn("apply_kallsyms_hide_patch", calls)
                 self.assertNotIn("apply_task_mmu_fixes", calls)
                 self.assertNotIn("build_kernel", calls)
             else:
-                self.assertEqual(calls[calls.index("apply_kstat_lifetime_patch") + 1], "apply_task_mmu_fixes")
+                self.assertEqual(calls[calls.index("apply_kstat_lifetime_patch") + 1], "apply_kallsyms_hide_patch")
 
     def test_common_contract_calls_kstat_contract_without_loading_it_for_host_header(self):
         import importlib
@@ -449,9 +462,8 @@ class ReleaseBuildTests(unittest.TestCase):
         from dataclasses import replace
         self.builder.config = release_config(target=replace(
             self.builder.config.target, tag="v4.2.2", release_commit="a" * 40,
-            manager_version=40995, apk_name="SukiSU_v4.2.2_40995-release.apk", apk_sha256="b" * 64))
-        self.write("KernelSU/kernel/Makefile", "KSU_VERSION := 30007\n")
-        self.write("sukisu-setup.sh", "# setup\n")
+            manager_version=40995, apk_name="SukiSU_Nova_v4.2.2_40995-release.apk", apk_sha256="b" * 64))
+        self.write("KernelSU/kernel/Kbuild", "KSU_VERSION := 35207\n")
         self.write("release-resolved-manifest.xml", "<manifest/>\n")
         source_contract = Path(self.temp.name) / "contract.py"
         source_contract.write_text("# contract\n")
@@ -459,11 +471,14 @@ class ReleaseBuildTests(unittest.TestCase):
         uapi_patch.write_text("patch\n")
         kstat_patch = Path(self.temp.name) / "kstat.patch"
         kstat_patch.write_text("independent KSTAT patch\n")
+        kallsyms_patch = Path(self.temp.name) / "kallsyms.patch"
+        kallsyms_patch.write_text("kallsyms patch\n")
         kstat_contract = Path(self.temp.name) / "kstat_contract.py"
         kstat_contract.write_text("# actual independent KSTAT contract\n")
         with patch.object(kernel_builder, "RELEASE_CONTRACT", source_contract), \
                 patch.object(kernel_builder, "RELEASE_PATCH", uapi_patch), \
                 patch.object(kernel_builder, "KSTAT_PATCH", kstat_patch, create=True), \
+                patch.object(kernel_builder, "KALLSYMS_PATCH", kallsyms_patch, create=True), \
                 patch.object(kernel_builder, "KSTAT_CONTRACT", kstat_contract, create=True), \
                 patch.object(self.builder, "_assert_git_head") as verify, \
                 patch.object(self.builder, "_run_cmd", return_value=argparse.Namespace(stdout="f" * 40)):
@@ -471,23 +486,24 @@ class ReleaseBuildTests(unittest.TestCase):
         self.assertEqual(len(verify.call_args_list), 5)
         data = json.loads((self.builder.work_dir / "release-manifest.json").read_text())
         self.assertEqual(data["kernelsu_commit"], self.builder.config.target.kernelsu_commit)
-        self.assertIn("KernelSU 30007 / UAPI 6", data["target"])
+        self.assertIn("KernelSU 35207 / UAPI 7", data["target"])
         self.assertEqual(len(data["source_contract_sha256"]), 64)
         self.assertEqual(data["kstat_lifetime_patch_sha256"], hashlib.sha256(kstat_patch.read_bytes()).hexdigest())
+        self.assertEqual(data["kallsyms_hide_patch_sha256"], hashlib.sha256(kallsyms_patch.read_bytes()).hexdigest())
         self.assertEqual(data["kstat_lifetime_contract_sha256"], hashlib.sha256(kstat_contract.read_bytes()).hexdigest())
         self.assertEqual(data["release_tag"], "v4.2.2")
         self.assertEqual(data["release_commit"], "a" * 40)
         self.assertEqual(data["builtin_compatibility_commit"], self.builder.config.target.kernelsu_commit)
         self.assertEqual(data["anykernel_commit"], self.builder.config.target.anykernel_commit)
         self.assertEqual(data["manager_version"], self.builder.config.target.manager_version)
-        self.assertEqual(data["backend_tag"], "v3.0.0")
-        self.assertEqual(data["backend_version"], 30007)
+        self.assertEqual(data["backend_tag"], "v3.0.1")
+        self.assertEqual(data["backend_version"], 35207)
         self.assertNotIn("avc_backport_commit", data)
         self.assertNotIn("release_backport_1_commit", data)
         snapshot = json.loads((self.builder.work_dir / "release-target.json").read_text())
         self.assertEqual(snapshot["tag"], self.builder.config.target.tag)
         self.assertEqual(snapshot["manager_version"], self.builder.config.target.manager_version)
-        self.assertEqual(snapshot["version"], 30007)
+        self.assertEqual(snapshot["version"], 35207)
         self.assertEqual(snapshot["kernelsu_commit"], self.builder.config.target.kernelsu_commit)
 
 

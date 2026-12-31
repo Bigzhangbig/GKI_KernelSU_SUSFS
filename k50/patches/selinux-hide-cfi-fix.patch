@@ -1,0 +1,25 @@
+diff --git a/kernel/infra/symbol_resolver.c b/kernel/infra/symbol_resolver.c
+index abf3df1..cba5c7c 100644
+--- a/kernel/infra/symbol_resolver.c
++++ b/kernel/infra/symbol_resolver.c
+@@ -102,7 +102,7 @@ static int lookup_symbol_variant_cb(void *data, const char *name, struct module
+ 
+     if (strcmp(name, ctx->symbol_name) != 0) {
+         if (name_len <= ctx->symbol_len || strncmp(name, ctx->symbol_name, ctx->symbol_len) != 0 ||
+-            name[ctx->symbol_len] != '.')
++            (name[ctx->symbol_len] != '.' && name[ctx->symbol_len] != '$'))
+             return 0;
+     }
+ 
+diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
+--- a/kernel/feature/selinux_hide.c
++++ b/kernel/feature/selinux_hide.c
+@@ -687,6 +687,8 @@
+ 
+ void ksu_selinux_hide_handle_second_stage()
+ {
++    if (!selinux_state.status_page)
++        selinux_kernel_status_page(&selinux_state);
+     initialize_fake_status();
+     // https://github.com/torvalds/linux/blame/e8c2f9fdadee7cbc75134dc463c1e0d856d6e5c7/security/selinux/selinuxfs.c#L2014
+     if (fake_status) {

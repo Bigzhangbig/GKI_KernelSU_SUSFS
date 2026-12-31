@@ -16,7 +16,7 @@ import zlib
 MAX_APK_BYTES = 256 * 1024 * 1024
 MAX_EXPANDED_BYTES = 512 * 1024 * 1024
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
-MANAGER_SYMBOL = "Java_com_sukisu_ultra_Natives_getManagerUAPIVersion"
+MANAGER_SYMBOL = "Java_com_sukisu_nova_Natives_getManagerUAPIVersion"
 NONE = 0xffffffff
 
 
@@ -310,7 +310,7 @@ def inspect_release_apk(path, apksigner=None):
                     raise ValueError("Unsupported APK member size or encryption: " + name)
                 return archive.read(info)
             manifest = parse_binary_manifest(read("AndroidManifest.xml", 4 * 1024 * 1024))
-            if manifest["package"] != "com.sukisu.ultra":
+            if manifest["package"] != "com.sukisu.nova":
                 raise ValueError("Unexpected manager APK package: " + manifest["package"])
             # Release builds randomize native filenames. Only an exact exported
             # JNI symbol and its reviewed machine code identify the UAPI; neither

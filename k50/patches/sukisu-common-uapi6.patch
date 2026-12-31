@@ -1,100 +1,11 @@
-diff --git a/fs/exec.c b/fs/exec.c
-index 3d712ee..ba159c4 100644
---- a/fs/exec.c
-+++ b/fs/exec.c
-@@ -1867,7 +1867,7 @@ out_files:
- }
- 
- #ifdef CONFIG_KSU_SUSFS
--extern struct static_key_true ksu_su_compat_enabled;
-+extern bool ksu_su_compat_enabled;
- extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
- extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
- 			void *envp, int *flags);
-@@ -1905,7 +1905,7 @@ static int do_execveat_common(int fd, struct filename *filename,
- 	if (likely(susfs_is_current_proc_no_su()))
- 		goto orig_flow;
- 
--	if (static_branch_likely(&ksu_su_compat_enabled)) {
-+	if (likely(READ_ONCE(ksu_su_compat_enabled))) {
- 		if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted)) {
- 			is_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
- 		} else {
-diff --git a/fs/open.c b/fs/open.c
-index e26f407..ad9533d 100644
---- a/fs/open.c
-+++ b/fs/open.c
-@@ -399,7 +399,7 @@ static const struct cred *access_override_creds(void)
- }
- 
- #ifdef CONFIG_KSU_SUSFS
--extern struct static_key_true ksu_su_compat_enabled;
-+extern bool ksu_su_compat_enabled;
- extern bool __ksu_is_allow_uid_for_current(uid_t uid);
- extern int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode, int *__unused_flags);
- #endif
-@@ -439,7 +439,7 @@ retry:
- 	if (likely(susfs_is_current_proc_no_su()))
- 		goto orig_flow;
- 
--	if (static_branch_likely(&ksu_su_compat_enabled)) {
-+	if (likely(READ_ONCE(ksu_su_compat_enabled))) {
- 		if (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
- 			ksu_handle_faccessat(&dfd, &fname, &mode, NULL);
- 	}
-diff --git a/fs/read_write.c b/fs/read_write.c
-index 7521f95..5267ed0 100644
---- a/fs/read_write.c
-+++ b/fs/read_write.c
-@@ -641,14 +641,14 @@ ssize_t ksys_read(unsigned int fd, char __user *buf, size_t count)
- 
- #ifdef CONFIG_KSU_SUSFS
- extern struct static_key_true ksu_is_init_rc_hook_enabled;
--extern __attribute__((cold)) void ksu_handle_sys_read(unsigned int fd);
-+extern int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr);
- #endif
- 
- SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
- {
- #ifdef CONFIG_KSU_SUSFS
- 	if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
--		ksu_handle_sys_read(fd);
-+		(void)ksu_handle_sys_read(fd, &buf, &count);
- #endif
- 
- 	return ksys_read(fd, buf, count);
-diff --git a/fs/stat.c b/fs/stat.c
-index 911b6ce..7cc0b91 100644
---- a/fs/stat.c
-+++ b/fs/stat.c
-@@ -30,7 +30,7 @@
- #ifdef CONFIG_KSU_SUSFS
- extern struct static_key_true ksu_is_init_rc_hook_enabled;
- extern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);
--extern struct static_key_true ksu_su_compat_enabled;
-+extern bool ksu_su_compat_enabled;
- extern bool __ksu_is_allow_uid_for_current(uid_t uid);
- extern int ksu_handle_stat(int *dfd, struct filename **filename, int *flags);
- #endif // #ifdef CONFIG_KSU_SUSFS
-@@ -260,7 +260,7 @@ retry:
- 	if (likely(susfs_is_current_proc_no_su()))
- 		goto orig_flow;
- 
--	if (static_branch_likely(&ksu_su_compat_enabled)) {
-+	if (likely(READ_ONCE(ksu_su_compat_enabled))) {
- 		if (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
- 			ksu_handle_stat(&dfd, &fname, &flags);
- 	}
 diff --git a/fs/Makefile b/fs/Makefile
-index e951f54..2289e86 100644
 --- a/fs/Makefile
 +++ b/fs/Makefile
-@@ -6,6 +6,10 @@
+@@ -6,6 +6,9 @@
  # Rewritten to use lists instead of if-statements.
  # 
  
-+# The pinned SukiSU builtin runs without the preinit runner; keep the
-+# SuSFS exec.c preinit branches compiled out.
++# Keep the SuSFS exec.c preinit branches compiled out until validated.
 +ccflags-y += -DKSU_NO_PREINIT
 +
  subdir-ccflags-y += -DANDROID_GKI_VFS_EXPORT_ONLY=VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver

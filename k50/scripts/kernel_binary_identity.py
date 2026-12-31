@@ -141,6 +141,8 @@ def verify_get_info_identity(image: bytes, function: dict, metadata: dict,
         _require("copy_to_user_address" in metadata, "GET_INFO copy_to_user address metadata is required")
         copy_addresses = {_number(metadata["copy_to_user_address"])}
     _require(all(0 <= candidate <= _MASK64 for candidate in copy_addresses), "invalid GET_INFO copy address")
+    spoof_addresses = {_number(candidate) for candidate in metadata.get("version_spoof_apply_addresses", [])}
+    _require(all(0 <= candidate <= _MASK64 for candidate in spoof_addresses), "invalid version spoof apply address")
     section = metadata["sections"][".rodata"]
     ro_start, ro_end = _number(section["address"]), _number(section["address"]) + _number(section["size"])
     _require(base <= ro_start < ro_end <= base + len(image), "rodata lies outside packaged Image")
@@ -356,8 +358,25 @@ def verify_get_info_identity(image: bytes, function: dict, metadata: dict,
                         _require(entry[0] == target, "GET_INFO copy call target differs between paths")
                         entry[1].append(state.clone())
                         break
-                    _require(not any(isinstance(state.read(reg), _Stack) for reg in range(8)),
-                             "unsupported external call receives GET_INFO stack frame before proven copy")
+                    if target in spoof_addresses:
+                        # Audited ksu_version_spoof_apply_info(&cmd) call: only the
+                        # version (offset 0) and uapi_version (offset 12) fields may
+                        # become runtime overrides; features/flags stay proven.
+                        pointer = state.read(0)
+                        _require(isinstance(pointer, _Stack),
+                                 "version spoof call does not receive the GET_INFO stack record")
+                        for index in (0, 1, 2, 3, 12, 13, 14, 15):
+                            location = pointer.offset + index
+                            value, sources = state.stack.get(location, (None, ()))
+                            if isinstance(value, int):
+                                value = frozenset({value, None})
+                            elif isinstance(value, frozenset):
+                                value = value | {None}
+                            state.stack[location] = (
+                                value, tuple(sorted(set(sources + (("instruction", offset + pc, 4),)))))
+                    else:
+                        _require(not any(isinstance(state.read(reg), _Stack) for reg in range(8)),
+                                 "unsupported external call receives GET_INFO stack frame before proven copy")
                     # A normal manager authorization call returns runtime state and follows AAPCS64.
                     for reg in range(19):
                         state.write(reg, None)

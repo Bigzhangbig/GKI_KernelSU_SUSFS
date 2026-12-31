@@ -10,6 +10,7 @@ UAPI_NAMES = (
     "KERNEL_SU_UAPI_VERSION", "EVENT_POST_FS_DATA", "EVENT_BOOT_COMPLETED",
     "EVENT_MODULE_MOUNTED", "EVENT_SERVICES", "KSU_GET_INFO_FLAG_MANAGER",
     "KSU_GET_INFO_FLAG_BUNDLED", "KSU_GET_INFO_FLAG_PREINIT",
+    "KSU_GET_INFO_FLAG_LATE_LOAD",
 )
 FUNCTION_NAMES = ("do_get_info", "do_get_info_legacy", "do_report_event")
 ALLOWED_SESSION_CMDS = {"KSU_IOCTL_GET_WRAPPER_FD", "KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT"}
@@ -51,11 +52,17 @@ def c_table(source: str) -> str:
 def header_declarations(header: str) -> str:
     declarations = []
     for name in UAPI_NAMES:
-        match = re.search(r"^DECLARE\(__u32,\s*" + re.escape(name) + r",[^\n]+;",
-                          header, re.M)
+        match = re.search(
+            r"^(?:#define\s+" + re.escape(name) + r"\b[^\n]*|DECLARE\(__u32,\s*" + re.escape(name) + r",[^\n]+;)",
+            header, re.M)
         if not match:
-            raise AssertionError(f"actual UAPI declaration {name} missing")
-        declarations.append(match.group())
+            match = re.search(
+                r"^static\s+const\s+__u32\s+" + re.escape(name) + r"\s*=\s*([^;]+);", header, re.M)
+            if not match:
+                raise AssertionError(f"actual UAPI declaration {name} missing")
+            declarations.append(f"#define {name} ({match.group(1)})")
+        else:
+            declarations.append(match.group())
     for name in INFO_STRUCTS:
         match = re.search(r"^struct\s+" + name + r"\s*\{.*?^\};", header, re.M | re.S)
         if not match:
@@ -103,6 +110,7 @@ def host_harness(header: str, dispatch: str, kernel_version: int,
 #include <stdio.h>
 #include <errno.h>
 typedef uint32_t __u32;
+typedef uint32_t u32;
 #define DECLARE(type, name, val) enum {{ name = val }}
 #define __user
 #define __init
@@ -117,9 +125,11 @@ typedef uint32_t __u32;
 {declarations}
 _Static_assert(sizeof(struct ksu_get_info_cmd) == 16, "get_info ABI size");
 static bool manager, fail_copy_from, fail_copy_to, permission_allowed, session_fd;
-static bool preinit_enabled;
+static bool ksu_late_loaded;
+static bool test_preinit_enabled = {1 if preinit else 0};
+static bool ksu_preinit_enabled_param(void) {{ return test_preinit_enabled; }}
 static int post_fs_calls, boot_calls, mounted_calls, monitor_calls;
-static bool ksu_preinit_enabled_param(void) {{ return preinit_enabled; }}
+static u32 ksuver_override, ksuflags_override;
 static bool is_manager(void) {{ return manager; }}
 static int copy_from_user(void *to, const void *from, size_t size) {{
     if (fail_copy_from) return 1;
@@ -189,8 +199,6 @@ int main(void) {{
     fail_copy_from = true;
     CHECK(do_report_event(&event) == -EFAULT);
     fail_copy_from = false;
-    for (int enabled = 0; enabled <= 1; ++enabled) {{
-    preinit_enabled = enabled;
     for (int is_manager_app = 0; is_manager_app <= 1; ++is_manager_app) {{
         manager = is_manager_app;
         memset(&info, 0xa5, sizeof(info));
@@ -198,12 +206,11 @@ int main(void) {{
         CHECK(info.version == {kernel_version} && info.uapi_version == {uapi});
         CHECK(info.features == KSU_FEATURE_MAX);
         CHECK(info.flags == ((is_manager_app ? KSU_GET_INFO_FLAG_MANAGER : 0) |
-              ((enabled && {1 if preinit else 0}) ? KSU_GET_INFO_FLAG_PREINIT : 0)));
+              ({1 if preinit else 0} ? KSU_GET_INFO_FLAG_PREINIT : 0)));
         CHECK((info.flags & KSU_GET_INFO_FLAG_BUNDLED) == 0);
         CHECK(do_get_info_legacy(&legacy) == 0);
         CHECK(legacy.version == {kernel_version} && legacy.features == KSU_FEATURE_MAX);
         CHECK(legacy.flags == (is_manager_app ? KSU_GET_INFO_FLAG_MANAGER : 0));
-    }}
     }}
     fail_copy_to = true;
     CHECK(do_get_info(&info) == -EFAULT);
@@ -251,21 +258,33 @@ def compile_and_run_host(source: str, directory: Path, label: str, expect_succes
 
 
 def header_check(source_root: Path, directory: Path, compiler: list[str],
-                 label: str, expect_success: bool, uapi: int = 6) -> None:
+                 label: str, expect_success: bool, uapi: int = 7) -> None:
     header_test = """#include <stdbool.h>
+#include <stdio.h>
+#include <linux/types.h>
+#include "uapi/app_profile.h"
+#include "uapi/manager.h"
 #include "uapi/supercall.h"
-_Static_assert(KERNEL_SU_UAPI_VERSION == EXPECTED_UAPI, "UAPI version mismatch");
-_Static_assert(KSU_GET_INFO_FLAG_BUNDLED == (1U << 4), "BUNDLED bit");
-_Static_assert(sizeof(struct ksu_get_info_cmd) == 16, "GET_INFO C ABI");
-int event_case(int x) {
-    switch (x) { case EVENT_POST_FS_DATA: return 0; case EVENT_SERVICES: return 1; default: return -1; }
+int main(void) {
+    if (KERNEL_SU_UAPI_VERSION != EXPECTED_UAPI) {
+        fputs("UAPI version mismatch\\n", stderr);
+        return 1;
+    }
+    if (KSU_GET_INFO_FLAG_BUNDLED != (1U << 4)) { fputs("BUNDLED bit\\n", stderr); return 1; }
+    if (sizeof(struct ksu_get_info_cmd) != 16) { fputs("GET_INFO C ABI\\n", stderr); return 1; }
+    if (EVENT_POST_FS_DATA != 1 || EVENT_BOOT_COMPLETED != 2 || EVENT_MODULE_MOUNTED != 3 ||\n        EVENT_SERVICES != 4) { fputs("event numbers\\n", stderr); return 1; }
+    return 0;
 }
 """
     header_test = header_test.replace("EXPECTED_UAPI", str(uapi))
-    result = subprocess.run(compiler + ["-std=c11", "-Werror", "-fsyntax-only", "-x", "c", "-",
+    binary = directory / (label + "_header")
+    built = subprocess.run(compiler + ["-std=c11", "-Werror", "-x", "c", "-", "-o", str(binary),
                              "-I", str(directory / "kernel/include"),
                              "-I", str(source_root / "kernel/include")],
                             input=header_test, capture_output=True, text=True)
+    if built.returncode:
+        raise AssertionError(f"{label} header did not compile:\n{built.stderr}")
+    result = subprocess.run([str(binary)], capture_output=True, text=True)
     if (result.returncode == 0) != expect_success:
         raise AssertionError(f"{label} header check exit {result.returncode}:\n{result.stderr}")
     if not expect_success and "UAPI version mismatch" not in result.stderr:
@@ -310,7 +329,7 @@ def common_hook_harness(source: Path, common: Path, exec_override: str | None = 
     stat_hook = prehook((common / "fs/stat.c").read_text())
     post_hook = re.search(r"if \(unlikely\(is_su_session\)\)\s*\{?\s*\(void\)ksu_handle_post_execveat_sucompat\([^;]+;\s*\}?",
                           exec_source).group()
-    read_hook = re.search(r"if \(static_branch_unlikely\(&ksu_is_init_rc_hook_enabled\)\)\s*\(void\)ksu_handle_sys_read\([^;]+;",
+    read_hook = re.search(r"if \(static_branch_unlikely\(&ksu_is_init_rc_hook_enabled\)\)\s*(?:\(void\))?ksu_handle_sys_read\([^;]+;",
                           (common / "fs/read_write.c").read_text()).group()
     sucompat = (source / "kernel/feature/sucompat.c").read_text()
     combined = c_function(sucompat, "ksu_handle_execveat")
@@ -327,25 +346,26 @@ def common_hook_harness(source: Path, common: Path, exec_override: str | None = 
 #define likely(x) (x)
 #define unlikely(x) (x)
 #define READ_ONCE(x) (x)
+#define static_branch_likely(key) ((key)->enabled)
 #define static_branch_unlikely(key) ((key)->enabled)
 struct static_key_true { bool enabled; };
 struct filename { const char *name; };
 struct user_arg_ptr { int unused; };
 struct uid { unsigned val; };
-static struct static_key_true susfs_is_sdcard_android_data_not_decrypted, is_first_zygote;
-static struct static_key_true ksu_is_init_rc_hook_enabled;
-static bool no_su, ksu_su_compat_enabled, uid_allowed, bad_arguments;
-static int ksud_calls, su_calls, access_calls, stat_calls, read_calls, installed_fds;
+static struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
+static struct static_key_true ksu_su_compat_enabled, ksu_is_init_rc_hook_enabled, is_first_zygote;
+static bool no_su, uid_allowed, bad_arguments;
+static int su_calls, access_calls, stat_calls, read_calls, installed_fds;
 static int su_result, exec_result;
-static char read_buffer[8];
 static bool susfs_is_current_proc_no_su(void) { return no_su; }
 static bool __ksu_is_allow_uid_for_current(unsigned uid) { (void)uid; return uid_allowed; }
 static struct uid current_uid(void) { return (struct uid){10001}; }
-static int ksu_handle_execveat_ksud(int *fd, struct filename **name, void *argv, void *envp, int *flags) {
-    (void)fd; (void)name; (void)argv; (void)envp; (void)flags; ++ksud_calls; return 0;
-}
 static int ksu_handle_execveat_sucompat(int *fd, struct filename **name, void *argv, void *envp, int *flags) {
     (void)fd; (void)name; (void)argv; (void)envp; (void)flags; ++su_calls; return su_result;
+}
+static int ksu_handle_execveat_ksud(int *fd, struct filename **name, struct user_arg_ptr *argv,
+                                    struct user_arg_ptr *envp, int *flags) {
+    (void)fd; (void)name; (void)argv; (void)envp; (void)flags; return 0;
 }
 static int ksu_install_su_fd(void) { ++installed_fds; return 0; }
 static int ksu_handle_faccessat(int *fd, struct filename **name, int *mode, int *flags) {
@@ -358,11 +378,9 @@ static int ksu_handle_stat(int *fd, struct filename **name, int *flags) {
     if (*fd != 9 || !*name || *flags != 5) bad_arguments = true;
     return 0;
 }
-static int ksu_handle_sys_read(unsigned int fd, char **buf, size_t *count) {
+static void ksu_handle_sys_read(unsigned int fd) {
     ++read_calls;
-    if (fd != 9 || *buf != read_buffer || *count != 8) bad_arguments = true;
-    *buf += 1; --*count;
-    return 0;
+    if (fd != 9) bad_arguments = true;
 }
 ''' + combined + '\n' + post + r'''
 static void run_exec(void) {
@@ -386,38 +404,33 @@ static void run_stat(void) {
 ''' + stat_hook + r'''
     return;
 }
-static bool run_read(void) {
+static void run_read(void) {
     unsigned int fd = 9;
-    char *buf = read_buffer;
-    size_t count = sizeof(read_buffer);
 ''' + read_hook + r'''
-    return buf == read_buffer + 1 && count == 7;
 }
 static void reset(void) {
-    ksud_calls = su_calls = access_calls = stat_calls = read_calls = installed_fds = 0;
-    no_su = false; ksu_su_compat_enabled = uid_allowed = true;
+    su_calls = access_calls = stat_calls = read_calls = installed_fds = 0;
+    no_su = false; ksu_su_compat_enabled.enabled = uid_allowed = true;
     su_result = exec_result = 0; bad_arguments = false;
-    is_first_zygote.enabled = susfs_is_sdcard_android_data_not_decrypted.enabled = true;
+    susfs_is_sdcard_android_data_not_decrypted.enabled = true;
 }
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "common hooks CHECK line %d: %s\n", __LINE__, #x); return 1; } } while (0)
 int main(void) {
     for (int gate = 0; gate < 2; ++gate) {
-        reset(); if (gate) no_su = true; else ksu_su_compat_enabled = false;
+        reset(); if (gate) no_su = true; else ksu_su_compat_enabled.enabled = false;
         run_exec(); run_access(); run_stat();
-        CHECK(ksud_calls == 0 && su_calls == 0 && access_calls == 0 && stat_calls == 0 && installed_fds == 0);
+        CHECK(su_calls == 0 && access_calls == 0 && stat_calls == 0 && installed_fds == 0);
     }
-    reset(); run_exec(); CHECK(ksud_calls == 1 && su_calls == 1 && installed_fds == 1);
-    reset(); is_first_zygote.enabled = false; run_exec();
-    CHECK(ksud_calls == 0 && su_calls == 1 && installed_fds == 1);
+    reset(); run_exec(); CHECK(su_calls == 1 && installed_fds == 1);
     reset(); susfs_is_sdcard_android_data_not_decrypted.enabled = false; run_exec();
-    CHECK(ksud_calls == 0 && su_calls == 1 && installed_fds == 1);
+    CHECK(su_calls == 1 && installed_fds == 1);
     reset(); su_result = -EINVAL; run_exec(); CHECK(installed_fds == 0);
     reset(); exec_result = -EIO; run_exec(); CHECK(installed_fds == 0);
     reset(); uid_allowed = false; run_access(); run_stat(); CHECK(access_calls == 0 && stat_calls == 0);
     reset(); run_access(); run_stat(); CHECK(access_calls == 1 && stat_calls == 1 && !bad_arguments);
-    ksu_is_init_rc_hook_enabled.enabled = false; CHECK(!run_read() && read_calls == 0);
-    ksu_is_init_rc_hook_enabled.enabled = true; CHECK(run_read() && read_calls == 1 && !bad_arguments);
-    puts("actual common hooks: no-su/feature/UID gates, decrypt and first-zygote routing, exec-result suFD, read argument flow pass");
+    ksu_is_init_rc_hook_enabled.enabled = false; run_read(); CHECK(read_calls == 0);
+    ksu_is_init_rc_hook_enabled.enabled = true; run_read(); CHECK(read_calls == 1 && !bad_arguments);
+    puts("actual common hooks: no-su/static-key/UID gates, decrypt routing, exec-result suFD, 1-arg read pass");
     return 0;
 }
 '''

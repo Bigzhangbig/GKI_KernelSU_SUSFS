@@ -171,6 +171,7 @@ def elf_proof(path: Path, image: bytes, diagnostic_path: Path | None = None,
     found = {}
     text_base = None
     copy_to_user_addresses = set()
+    version_spoof_apply_addresses = set()
     symbol_tables = []
     candidates = []
     for table in sections:
@@ -193,6 +194,9 @@ def elf_proof(path: Path, image: bytes, diagnostic_path: Path | None = None,
             if kind == 2 and (name == "_copy_to_user" or
                               re.fullmatch(r"_copy_to_user\$[0-9a-f]{32}", name)):
                 copy_to_user_addresses.add(address)
+            if kind == 2 and (name == "ksu_version_spoof_apply_info" or
+                              re.fullmatch(r"ksu_version_spoof_apply_info\$[0-9a-f]{32}", name)):
+                version_spoof_apply_addresses.add(address)
             lower = name.lower()
             if ("get_info" in lower or "report_event" in lower or
                     ("ksu" in lower and "ioctl" in lower) or
@@ -234,6 +238,7 @@ def elf_proof(path: Path, image: bytes, diagnostic_path: Path | None = None,
                 "load_segments": loads,
                 "copy_to_user_address": hex_number(min(copy_to_user_addresses)) if copy_to_user_addresses else None,
                 "copy_to_user_addresses": [hex_number(a) for a in sorted(copy_to_user_addresses)],
+                "version_spoof_apply_addresses": [hex_number(a) for a in sorted(version_spoof_apply_addresses)],
                 "note": "rodata addresses and ELF file offsets retained for PC-relative constant-pool analysis"}
     return [found[name] for name in function_names], metadata
 

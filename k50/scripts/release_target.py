@@ -15,15 +15,15 @@ import tempfile
 from release_apk import inspect_release_apk
 
 RECIPE = Path(__file__).resolve().parents[1] / "release-target.json"
-OFFICIAL_REPOSITORY = "SukiSU-Ultra/SukiSU-Ultra"
+OFFICIAL_FORGE_BASE = "https://git.nya.shirkneko.top:20003"
+OFFICIAL_REPOSITORY = "shirkneko/SukiSU"
 INTERACTION_PATHS = frozenset((
-    "userspace/ksud/build.rs", "manager/app/build.gradle.kts",
-    "userspace/ksud/src/ksucalls.rs", "userspace/ksud/src/dynamic_manager.rs",
-    "userspace/ksud/src/ksu_uapi.h", "manager/app/src/main/cpp/ksu.cc",
+    "manager/app/build.gradle.kts",
+    "manager/app/src/main/cpp/ksu.cc",
     "manager/app/src/main/cpp/ksu.h", "manager/app/src/main/cpp/jni.cc",
-    "manager/app/src/main/java/com/sukisu/ultra/Natives.kt"))
-LABEL_FILES = frozenset(("kernel/Makefile", "kernel/Kbuild"))
-LABEL_ASSIGNMENT = re.compile(r"^(?:VERSION_BASE|VERSION_OFFSET|KSU_GITHUB_VER|GITHUB_COMMITS|LOCAL_COUNT|KSU_VERSION|VERSION_TAG|KSU_VERSION_FULL)\s*:?=")
+    "manager/app/src/main/java/com/sukisu/nova/Natives.kt"))
+LABEL_FILES = frozenset(("kernel/Makefile", "kernel/Kbuild", "kernel/kbuild-config/version.mk"))
+LABEL_ASSIGNMENT = re.compile(r"^(?:VERSION_BASE|VERSION_OFFSET|KSU_GITHUB_VER|GITHUB_COMMITS|LOCAL_COUNT|KSU_VERSION|VERSION_TAG|KSU_VERSION_FULL|KSU_RELEASE_VER|RELEASE_COMMITS)\s*:?=")
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-r[1-9][0-9]*)?")
@@ -88,7 +88,7 @@ def _shape(target):
     if any(type(getattr(target, key)) is not int or getattr(target, key) <= 0
            for key in ("version", "manager_version", "uapi", "features")):
         raise ValueError("Release identity fields must be positive integers")
-    if target.apk_name != f"SukiSU_{target.tag}_{target.manager_version}-release.apk":
+    if target.apk_name != f"SukiSU_Nova_{target.tag}_{target.manager_version}-release.apk":
         raise ValueError("Manager APK filename and Release identity differ")
     return target
 
@@ -114,7 +114,8 @@ def load_target_file(path):
 
 
 def github_api(endpoint):
-    result = subprocess.run(["gh", "api", f"repos/{OFFICIAL_REPOSITORY}/{endpoint}"],
+    result = subprocess.run(["curl", "-fsSL", "--max-time", "60",
+                             f"{OFFICIAL_FORGE_BASE}/api/v1/repos/{OFFICIAL_REPOSITORY}/{endpoint}"],
                             capture_output=True, text=True, timeout=60, check=True)
     return json.loads(result.stdout)
 
@@ -166,15 +167,17 @@ def release_asset(release):
     tag = release.get("tag_name", "")
     if not isinstance(tag, str) or TAG.fullmatch(tag) is None:
         raise ValueError("Unsupported official stable tag format")
-    pattern = re.compile(r"SukiSU_" + re.escape(tag) + r"_([0-9]+)-release\.apk")
+    pattern = re.compile(r"SukiSU_Nova_" + re.escape(tag) + r"_([0-9]+)-release\.apk")
     assets = [(asset, pattern.fullmatch(asset.get("name") or "")) for asset in release.get("assets", [])]
     assets = [(asset, match) for asset, match in assets if match]
     if len(assets) != 1:
         raise ValueError("Expected exactly one official signed manager APK")
     asset, match = assets[0]
-    digest = asset.get("digest", "")
-    url = f"https://github.com/{OFFICIAL_REPOSITORY}/releases/download/{tag}/{asset['name']}"
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest) or asset.get("browser_download_url") != url:
+    digest = asset.get("digest")
+    url = f"{OFFICIAL_FORGE_BASE}/{OFFICIAL_REPOSITORY}/releases/download/{tag}/{asset['name']}"
+    if digest is not None and (not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+        raise ValueError("Official manager APK digest format is invalid")
+    if asset.get("browser_download_url") != url:
         raise ValueError("Official manager APK digest or download origin is invalid")
     if type(asset.get("size")) is not int or not 0 < asset["size"] <= 256 * 1024 * 1024:
         raise ValueError("Official manager APK size is invalid")
@@ -182,7 +185,7 @@ def release_asset(release):
 
 
 def validate_manager(target, metadata):
-    expected = {"package": "com.sukisu.ultra", "version_name": target.tag,
+    expected = {"package": "com.sukisu.nova", "version_name": target.tag,
                 "version_code": target.manager_version, "uapi": target.uapi,
                 "certificate_sha256": target.manager_certificate_sha256, "sha256": target.apk_sha256}
     if any(metadata.get(key) != value for key, value in expected.items()):
@@ -199,13 +202,15 @@ def _resolve(release):
     fingerprint = source_fingerprint(tree, _read_blob)
     if fingerprint != baseline.source_fingerprint:
         raise ValueError(f"Official Release {tag} changed kernel/API/interaction implementation; adaptation and review are required before building")
+    digest = asset.get("digest")
+    expected_sha256 = digest[7:] if isinstance(digest, str) else baseline.apk_sha256
     target = validate_target(replace(baseline, tag=tag, release_commit=commit, manager_version=manager_version,
-                                    apk_name=asset["name"], apk_sha256=asset["digest"][7:]))
+                                    apk_name=asset["name"], apk_sha256=expected_sha256))
     with tempfile.TemporaryDirectory(prefix="official-manager-") as directory:
-        subprocess.run(["gh", "release", "download", tag, "--repo", OFFICIAL_REPOSITORY,
-                        "--pattern", target.apk_name, "--dir", directory],
-                       capture_output=True, text=True, check=True, timeout=180)
         apk = Path(directory) / target.apk_name
+        subprocess.run(["curl", "-fsSL", "--max-time", "180",
+                        asset["browser_download_url"], "-o", str(apk)],
+                       capture_output=True, text=True, check=True, timeout=180)
         if apk.stat().st_size != asset["size"]:
             raise ValueError("Downloaded official APK size differs from Release metadata")
         validate_manager(target, inspect_release_apk(apk))

@@ -20,8 +20,8 @@ OUTPUT = Path(__file__).resolve().parent
 ARTIFACTS = OUTPUT / "artifacts"
 MANAGER_APK = Path(os.environ.get(
     "MANAGER_APK",
-    OUTPUT / "downloads/manager-ci-43712713571/SukiSU_v4.3.0-r2_41184-release.apk"))
-BASE_COMMIT = "4bec532dd447e2852aa8932afa768255350c103a"
+    OUTPUT / "downloads/release-v3.0.1/SukiSU_Nova_v3.0.1_35203-release.apk"))
+BASE_COMMIT = "c8051be35821675e3ccda269f7743a3b840d1144"
 ZRAM_SETTINGS = {
     "CONFIG_ZSMALLOC": "y",
     "CONFIG_ZRAM": "y",
@@ -67,7 +67,7 @@ def builtin_source_fingerprint(repo):
             continue
         data = subprocess.check_output(
             ["git", "-C", str(repo), "cat-file", "blob", blob.decode()])
-        if path in ("kernel/Makefile", "kernel/Kbuild"):
+        if path in ("kernel/Makefile", "kernel/Kbuild", "kernel/kbuild-config/version.mk"):
             normalized = "\n".join(
                 line for line in data.decode().splitlines()
                 if not LABEL_ASSIGNMENT.match(line))
@@ -86,7 +86,7 @@ def verify_manager(target):
     metadata = inspect_release_apk(
         MANAGER_APK, apksigner=os.environ.get("APKSIGNER", "apksigner"))
     expected = {
-        "package": "com.sukisu.ultra",
+        "package": "com.sukisu.nova",
         "version_name": target.tag,
         "version_code": target.manager_version,
         "uapi": target.uapi,
@@ -131,6 +131,7 @@ def prepare(builder):
     builder.apply_susfs_patches()
     builder.apply_sukisu_patches()
     builder.apply_kstat_lifetime_patch()
+    builder.apply_kallsyms_hide_patch()
     builder.apply_task_mmu_fixes()
     builder.configure_kernel()
     builder.verify_pinned_sources()
@@ -185,14 +186,23 @@ def package(builder, template_hashes):
     image, proof = check_archive(src, target)
     if hashlib.sha256(built_image.read_bytes()).hexdigest() != proof["image_sha256"]:
         raise RuntimeError("Packaged Image differs from the compiled Image")
-    if b"com.sukisu.ultra" not in image:
+    if b"com.sukisu.nova" not in image:
         raise RuntimeError("Compiled Image does not contain the verified Manager package name")
+    if b"com.sukisu.ultra" in image:
+        raise RuntimeError("Compiled Image unexpectedly contains com.sukisu.ultra")
     current_values = config_values(config.read_text())
     required = {**ZRAM_SETTINGS, "CONFIG_ZRAM_DEF_COMP": '"lz4kd"'}
     for key, value in required.items():
         if current_values.get(key) != value:
             raise RuntimeError(f"Missing {key}={value} in Image config")
     base_values = config_values((OUTPUT / "base-kernel.config").read_text())
+    if current_values.get("CONFIG_KPM") != "n":
+        raise RuntimeError(f"Expected CONFIG_KPM=n, got {current_values.get('CONFIG_KPM')!r}")
+    if current_values.get("CONFIG_KSU_DEBUG") != "n":
+        raise RuntimeError(f"Expected CONFIG_KSU_DEBUG=n, got {current_values.get('CONFIG_KSU_DEBUG')!r}")
+    if current_values.get("CONFIG_KALLSYMS_ALL") != base_values.get("CONFIG_KALLSYMS_ALL"):
+        raise RuntimeError(
+            f"CONFIG_KALLSYMS_ALL drifted: {base_values.get('CONFIG_KALLSYMS_ALL')!r} -> {current_values.get('CONFIG_KALLSYMS_ALL')!r}")
     config_diff = {
         key: [base_values.get(key), current_values.get(key)]
         for key in sorted(base_values.keys() | current_values.keys())
@@ -200,7 +210,10 @@ def package(builder, template_hashes):
     }
     derived = {"CONFIG_842_COMPRESS", "CONFIG_842_DECOMPRESS", "CONFIG_LZ4K_COMPRESS", "CONFIG_LZ4K_DECOMPRESS",
                "CONFIG_LZ4KD_COMPRESS", "CONFIG_LZ4KD_DECOMPRESS", "CONFIG_ZSMALLOC_STAT"}
-    extra = {key for key in config_diff if key not in required and key not in derived and not key.startswith("CONFIG_ZRAM_")}
+    extra = {key for key in config_diff
+             if key not in required and key not in derived
+             and not key.startswith("CONFIG_ZRAM_")
+             and not key.startswith("CONFIG_KSU")}
     if extra:
         raise RuntimeError(f"Unrelated kernel config changes: {sorted(extra)}")
     expected_entries = json.loads(template_hashes.read_text())
@@ -233,17 +246,17 @@ def package(builder, template_hashes):
                  builtin_source_fingerprint=fingerprint,
                  manager_apk=str(MANAGER_APK), manager_metadata=manager,
                  manager_provenance=provenance,
-                 ksu_package_name="com.sukisu.ultra",
+                 ksu_package_name="com.sukisu.nova",
                  backend_version_derivation={
-                     "formula": "VERSION_BASE + LOCAL_COUNT - VERSION_OFFSET",
+                     "formula": "VERSION_BASE + LOCAL_COUNT + VERSION_OFFSET",
                      "version_base": 30000,
-                     "version_offset": 4001,
-                     "local_count_source": "GitHub commits?sha=main&per_page=1 last page at pin time",
-                     "local_count": 4008,
-                     "computed": 30007,
-                     "backend_tag": "v3.0.0",
-                     "full_version": "v3.0.0-4bec532d@builtin",
-                     "manager_version": 41184,
+                     "version_offset": 996,
+                     "local_count_source": "Forgejo commits?sha=main&limit=1 X-Total-Count at pin time",
+                     "local_count": 4211,
+                     "computed": 35207,
+                     "backend_tag": "v3.0.1",
+                     "full_version": "v3.0.1-c8051be3@builtin",
+                     "manager_version": 35203,
                      "note": "manager_version is the APK versionCode; backend version is the compiled kernel KSU_VERSION",
                  },
                  linked_functions_match_packaged_image=functions, elf_address_metadata=metadata,

@@ -22,8 +22,9 @@ def git_sha(contents):
 
 def source_tree(changes=None, removed=()):
     files = {
-        "kernel/Kbuild": b"VERSION_TAG := 4.2.1\nkernelsu-objs += core/init.o\n",
-        "kernel/Makefile": b"KSU_VERSION := 40994\nccflags-y += -DCONFIG_KSU\n",
+        "kernel/Kbuild": b"VERSION_TAG := 4.2.1\nkernelsu-y := core/init.o\n",
+        "kernel/Makefile": b"all:\n\techo build\n",
+        "kernel/kbuild-config/version.mk": b"KSU_VERSION := 40994\nKSU_RELEASE_VER := 4.2.1\n",
         "kernel/core/init.c": b"void init(void) { install_hooks(); }\n",
         "uapi/supercall.h": b"static const unsigned UAPI = 5;\n",
         "kernel/include/uapi": b"../../uapi",
@@ -53,13 +54,13 @@ class LatestReleasePolicyTests(unittest.TestCase):
             susfs_commit="b" * 40, susfs_version="v2.3.0", patch_commit="c" * 40,
             common_commit="d" * 40, anykernel_commit="e" * 40,
             kernel_tuple=("android12", "5.10", "209", "2024-05"), revision="r13",
-            apk_name="SukiSU_v4.2.1_40994-release.apk", apk_sha256="8" * 64,
+            apk_name="SukiSU_Nova_v4.2.1_40994-release.apk", apk_sha256="8" * 64,
             manager_certificate_sha256=self.certificate)
         self.release = {"draft": False, "prerelease": False, "tag_name": "v4.2.2", "assets": [{
-            "name": "SukiSU_v4.2.2_40995-release.apk", "digest": "sha256:" + self.digest,
+            "name": "SukiSU_Nova_v4.2.2_40995-release.apk", "digest": "sha256:" + self.digest,
             "size": len(self.apk), "browser_download_url":
-                "https://github.com/SukiSU-Ultra/SukiSU-Ultra/releases/download/v4.2.2/SukiSU_v4.2.2_40995-release.apk"}]}
-        self.metadata = {"package": "com.sukisu.ultra", "version_name": "v4.2.2", "version_code": 40995,
+                "https://git.nya.shirkneko.top:20003/shirkneko/SukiSU/releases/download/v4.2.2/SukiSU_Nova_v4.2.2_40995-release.apk"}]}
+        self.metadata = {"package": "com.sukisu.nova", "version_name": "v4.2.2", "version_code": 40995,
                          "uapi": 5, "certificate_sha256": self.certificate, "sha256": self.digest}
 
     @contextmanager
@@ -82,10 +83,8 @@ class LatestReleasePolicyTests(unittest.TestCase):
 
         def download(command, **kwargs):
             self.downloads.append(command)
-            self.assertEqual(command[:4], ["gh", "release", "download", "v4.2.2"])
-            directory = Path(command[command.index("--dir") + 1])
-            filename = command[command.index("--pattern") + 1]
-            (directory / filename).write_bytes(self.apk)
+            self.assertEqual(command[:2], ["curl", "-fsSL"])
+            Path(command[-1]).write_bytes(self.apk)
             return subprocess.CompletedProcess(command, 0, "", "")
 
         with ExitStack() as stack:
@@ -108,8 +107,8 @@ class LatestReleasePolicyTests(unittest.TestCase):
         release = deepcopy(self.release)
         release['tag_name'] = 'v4.2.1-r1'
         asset = release['assets'][0]
-        asset['name'] = 'SukiSU_v4.2.1-r1_41049-release.apk'
-        asset['browser_download_url'] = ('https://github.com/SukiSU-Ultra/SukiSU-Ultra/'
+        asset['name'] = 'SukiSU_Nova_v4.2.1-r1_41049-release.apk'
+        asset['browser_download_url'] = ('https://git.nya.shirkneko.top:20003/shirkneko/SukiSU/'
             'releases/download/v4.2.1-r1/' + asset['name'])
         tag, version, found = policy.release_asset(release)
         self.assertEqual((tag, version), ('v4.2.1-r1', 41049))
@@ -119,7 +118,7 @@ class LatestReleasePolicyTests(unittest.TestCase):
         from dataclasses import replace
         target = replace(self.baseline, tag='v4.2.1-r2', backend_tag='v4.2.1-r2',
                          version=41068, manager_version=41068, features=17,
-                         apk_name='SukiSU_v4.2.1-r2_41068-release.apk')
+                         apk_name='SukiSU_Nova_v4.2.1-r2_41068-release.apk')
         self.assertEqual(target.full_version, 'v4.2.1-r2-aaaaaaaa@builtin')
         self.assertEqual(self.baseline.full_version, 'v4.2.1-aaaaaaaa@builtin')
         with patch.object(policy, 'load_release_target', return_value=target):
@@ -157,11 +156,11 @@ class LatestReleasePolicyTests(unittest.TestCase):
                 policy._resolve(self.release)
 
     def test_wrong_filename_tag_or_version_does_not_match_actual_apk(self):
-        for filename in ("SukiSU_v4.2.1_40995-release.apk", "SukiSU_v4.2.2_40996-release.apk"):
+        for filename in ("SukiSU_Nova_v4.2.1_40995-release.apk", "SukiSU_Nova_v4.2.2_40996-release.apk"):
             release = deepcopy(self.release)
             release["assets"][0]["name"] = filename
             release["assets"][0]["browser_download_url"] = (
-                "https://github.com/SukiSU-Ultra/SukiSU-Ultra/releases/download/v4.2.2/" + filename)
+                "https://git.nya.shirkneko.top:20003/shirkneko/SukiSU/releases/download/v4.2.2/" + filename)
             with self.subTest(filename=filename), self.environment(release=release), self.assertRaises(ValueError):
                 policy._resolve(release)
 
@@ -174,12 +173,9 @@ class LatestReleasePolicyTests(unittest.TestCase):
     def test_multiple_apks_missing_digest_bad_origin_and_size_are_refused(self):
         variants = []
         release = deepcopy(self.release)
-        release["assets"].append(dict(release["assets"][0], name="SukiSU_v4.2.2_40996-release.apk"))
+        release["assets"].append(dict(release["assets"][0], name="SukiSU_Nova_v4.2.2_40996-release.apk"))
         variants.append(release)
-        missing_digest = deepcopy(self.release)
-        del missing_digest["assets"][0]["digest"]
-        variants.append(missing_digest)
-        for changes in ({"digest": None}, {"digest": "sha256:" + "g" * 64},
+        for changes in ({"digest": 123}, {"digest": "sha256:" + "g" * 64},
                         {"browser_download_url": "https://example.invalid/manager.apk"},
                         {"size": 0}, {"size": True}):
             release = deepcopy(self.release)
@@ -199,15 +195,15 @@ class LatestReleasePolicyTests(unittest.TestCase):
                 policy.source_fingerprint(tree, blobs.__getitem__)
 
     def test_only_version_label_assignments_are_ignored(self):
-        tree, blobs = source_tree({"kernel/Kbuild": b"VERSION_TAG := 4.2.2\nkernelsu-objs += core/init.o\n",
-                                   "kernel/Makefile": b"KSU_VERSION := 40995\nccflags-y += -DCONFIG_KSU\n"})
+        tree, blobs = source_tree({"kernel/Kbuild": b"VERSION_TAG := 4.2.2\nkernelsu-y := core/init.o\n",
+                                   "kernel/kbuild-config/version.mk": b"KSU_VERSION := 40995\nKSU_RELEASE_VER := 4.2.2\n"})
         self.assertEqual(policy.source_fingerprint(tree, blobs.__getitem__), self.fingerprint)
         with self.environment(tree=tree, blobs=blobs):
             self.assertEqual(policy._resolve(self.release).version, 40994)
 
     def test_build_flags_deleted_files_and_changed_symlink_are_not_ignored(self):
         cases = [source_tree({"kernel/Kbuild": b"VERSION_TAG := 4.2.2\nccflags-y += -DNEW_HOOK\n"}),
-                 source_tree({"kernel/Makefile": b"KSU_VERSION := 40995\nccflags-y += -DNEW_ABI\n"}),
+                 source_tree({"kernel/kbuild-config/version.mk": b"KSU_VERSION := 40995\nccflags-y += -DNEW_ABI\n"}),
                  source_tree({"kernel/new_hook.c": b"void new_hook(void);\n"}),
                  source_tree(removed=("kernel/core/init.c",)),
                  source_tree({"kernel/include/uapi": b"../../different-uapi"})]

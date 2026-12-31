@@ -1,12 +1,13 @@
-"""Check the real SELinux routing boundary implemented in the common tree.
+"""Check the real SELinux hide routing boundary implemented in the common tree.
 
 The C harness exercises actual common wrappers with their callees replaced by
 argument-recording stubs. It proves routing and return propagation, not the
 correctness of SELinux policy decisions inside those callees.
 
-Since susfs b0e47464 the routing callees live in the common tree itself
-(susfs_selinux_setprocattr / susfs_sel_write_context / susfs_sel_write_access)
-instead of being delegated to the KernelSU builtin tree's my_* exports.
+Under SUSFS 2.4.0 the SELinux-hide implementation lives in the common tree
+(susfs_selinux_setprocattr / susfs_sel_write_context / susfs_sel_write_access),
+while KernelSU only provides the fake status page and the running/enabled
+flags exported to common.
 """
 import argparse
 import os
@@ -39,33 +40,38 @@ def reject_fake_state(text, label):
 
 
 def check_declarations(builtin, hooks, filesystem):
-    # Upstream moved the SELinux-hide implementation out of the KernelSU builtin
-    # tree and into the common tree (susfs 8930474a -> b0e47464, "Refactor
-    # selinux_hide"). The common tree now owns static susfs_* routing callees
-    # instead of delegating to the builtin my_* exports, so the contract is:
-    #   - the builtin still exports its real SELinux entry points;
-    #   - the common tree owns the routing callee locally;
-    #   - the common tree neither declares the builtin entry extern nor
-    #     shadows it with a same-named definition.
-    for name, builtin_signature, local_signature, common in (
-        ("my_setprocattr",
-         r"int my_setprocattr\(const char \*name, void \*value, size_t size\)",
-         r"int susfs_selinux_setprocattr\(const char \*name, void \*value, size_t size\)", hooks),
-        ("my_write_context",
-         r"ssize_t my_write_context\(struct file \*file, char \*buf, size_t size\)",
-         r"ssize_t susfs_sel_write_context\(struct file \*file, char \*buf, size_t size\)", filesystem),
-        ("my_write_access",
-         r"ssize_t my_write_access\(struct file \*file, char \*buf, size_t size\)",
-         r"ssize_t susfs_sel_write_access\(struct file \*file, char \*buf, size_t size\)", filesystem),
+    for pattern in (
+        r"bool\s+ksu_selinux_hide_enabled\s+__read_mostly\s*=",
+        r"bool\s+ksu_selinux_hide_running\s+__read_mostly\s*=",
+        r"DEFINE_STATIC_KEY_FALSE\(fake_status_initialize_key\);",
+        r"struct\s+page\s+\*fake_status\s*=",
+        r"(?m)^void\s+initialize_fake_status\(\)",
+        r"(?m)^void\s+ksu_selinux_hide_handle_second_stage\(\)",
+        r"(?m)^void\s+ksu_selinux_hide_handle_post_fs_data\(\)",
+        r"(?m)^void\s+ksu_selinux_hide_drop_backup_if_unused\(\)",
     ):
-        if not re.search(r"(?m)^" + builtin_signature + r"\s*\{", builtin):
-            raise AssertionError("builtin must export the real SELinux entry: " + name)
-        if not re.search(r"(?m)^\s*static\s+" + local_signature + r"\s*\{", common):
-            raise AssertionError("common must own the local SELinux routing callee: " + name)
-        if re.search(r"\bextern\s+" + builtin_signature + r";", common):
-            raise AssertionError("common must not delegate to the builtin entry: " + name)
-        if re.search(r"(?m)^\s*static\s+" + builtin_signature, common):
-            raise AssertionError("common must not shadow the builtin entry: " + name)
+        if not re.search(pattern, builtin):
+            raise AssertionError("builtin selinux_hide missing SUSFS export: " + pattern)
+    for pattern in (
+        r"extern\s+bool\s+ksu_selinux_hide_running\s+__read_mostly;",
+        r"handle_selinux_setprocattr\s*\(const char \*name, void \*value, size_t size\)[^{]*\{"
+        r"[^}]*susfs_selinux_setprocattr\s*\(name, value, size\)",
+    ):
+        if not re.search(pattern, hooks, re.S):
+            raise AssertionError("common hooks.c missing SUSFS routing: " + pattern)
+    for pattern in (
+        r"extern\s+bool\s+ksu_selinux_hide_running\s+__read_mostly;",
+        r"extern\s+struct\s+page\s+\*fake_status;",
+        r"extern\s+struct\s+static_key_false\s+fake_status_initialize_key;",
+        r"extern\s+void\s+initialize_fake_status\(void\);",
+    ):
+        if not re.search(pattern, filesystem):
+            raise AssertionError("common selinuxfs.c missing fake-status ABI: " + pattern)
+    for name in ("context", "access"):
+        if not re.search(
+                r"handle_sel_write_" + name + r"\s*\(struct file \*file, char \*buf, size_t size\)[^{]*\{[^}]*"
+                r"susfs_sel_write_" + name + r"\s*\(file, buf, size\)", filesystem, re.S):
+            raise AssertionError("common selinuxfs.c missing SUSFS routing: " + name)
     if not re.search(r"#ifdef CONFIG_KSU_SUSFS\s*LSM_HOOK_INIT\(setprocattr, handle_selinux_setprocattr\),\s*"
                      r"#else\s*LSM_HOOK_INIT\(setprocattr, selinux_setprocattr\)", hooks):
         raise AssertionError("LSM setprocattr must register the gated wrapper and original fallback")
@@ -74,6 +80,11 @@ def check_declarations(builtin, hooks, filesystem):
         if not re.search(r"#ifdef CONFIG_KSU_SUSFS\s*\[SEL_" + operation + r"\]\s*=\s*handle_sel_write_" + suffix
                          + r",\s*#else\s*\[SEL_" + operation + r"\]\s*=\s*sel_write_" + suffix, filesystem):
             raise AssertionError("SEL_" + operation + " must register the gated wrapper and original fallback")
+    if not re.search(r"#ifdef CONFIG_KSU_SUSFS\s*\[SEL_ACCESS\]\s*=\s*handle_sel_write_access,", filesystem):
+        raise AssertionError("SEL_ACCESS table entry missing")
+    for legacy in ("my_setprocattr", "my_write_context", "my_write_access"):
+        if re.search(r"\b" + legacy + r"\b", hooks + filesystem):
+            raise AssertionError("common must not delegate to obsolete builtin export: " + legacy)
 
 
 def harness(wrappers):
@@ -136,16 +147,16 @@ int main(void) {
         expected_name = names[n]; expected_value = value; expected_file = &file; expected_size = sizes[z];
         set_result = results[r]; write_result = results[r];
         bool write_delegate = uids[u] >= 10000 && running;
-        bool set_delegate = write_delegate && n == 0;
+        bool set_delegate = write_delegate && !strcmp(names[n], "current");
         CHECK(handle_selinux_setprocattr(names[n], value, sizes[z]) == results[r]);
-        CHECK(handle_sel_write_context(&file, value, sizes[z]) == results[r]);
-        CHECK(handle_sel_write_access(&file, value, sizes[z]) == results[r]);
+        CHECK(handle_sel_write_context(&file, value, sizes[z]) == (ssize_t)results[r]);
+        CHECK(handle_sel_write_access(&file, value, sizes[z]) == (ssize_t)results[r]);
         CHECK(delegated[0] == set_delegate && fallback[0] == !set_delegate);
         CHECK(delegated[1] == write_delegate && fallback[1] == !write_delegate);
         CHECK(delegated[2] == write_delegate && fallback[2] == !write_delegate);
         CHECK(!bad_arguments && memcmp(value, original, sizeof(value)) == 0);
     }
-    puts("actual SELinux wrappers: UID/running/current gates, original fallbacks, builtin arguments/returns pass");
+    puts("actual SELinux wrappers: UID/running/current gates, original fallbacks, susfs arguments/returns pass");
     return 0;
 }
 '''
@@ -169,6 +180,8 @@ def check_sources(source, common):
         for path in root.rglob("*"):
             if path.suffix in (".c", ".h") and path.is_file():
                 reject_fake_state(path.read_text(encoding="utf-8-sig"), path)
+    if (source / "kernel/feature/selinux_hide_susfs.c").exists():
+        raise AssertionError("obsolete builtin selinux_hide_susfs.c must not be present")
     builtin = (source / "kernel/feature/selinux_hide.c").read_text()
     hooks = (common / "security/selinux/hooks.c").read_text()
     filesystem = (common / "security/selinux/selinuxfs.c").read_text()

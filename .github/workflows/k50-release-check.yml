@@ -29,25 +29,38 @@ jobs:
           sudo apt-get install -y build-essential linux-libc-dev git gh apksigner
       - name: Run regression tests
         run: python -m unittest discover -s k50/tests -v
-      - name: Verify the latest official Release and its APK
-        run: python k50/scripts/build.py --dry-run --output-json release-check.json
-      - name: Check actual pinned builtin C source and ABI
+      - name: Verify the pinned official Manager APK and builtin C source/ABI
         run: |
           python - <<'PY'
+          import json
           import subprocess
           import sys
+          import tempfile
+          from pathlib import Path
           sys.path.insert(0, 'k50/scripts')
           from config import BuildConfig
           from kernel_builder import KernelBuilder
+          from release_apk import inspect_release_apk
+          from release_target import validate_manager
+
           builder = KernelBuilder(BuildConfig(), '/tmp/gki-release-contract')
+          target = builder.config.target
+          with tempfile.TemporaryDirectory() as tmpdir:
+              apk = Path(tmpdir) / target.apk_name
+              url = f"https://git.zako.shirkneko.top:20004/shirkneko/SukiSU/releases/download/{target.tag}/{target.apk_name}"
+              subprocess.run(['curl', '-fsSL', '--max-time', '120', url, '-o', str(apk)], check=True)
+              meta = inspect_release_apk(apk)
+              validate_manager(target, meta)
+              Path('release-check.json').write_text(json.dumps({"target": builder.config.to_dict(), "apk": meta}, indent=2) + "\n")
+
           source = builder.work_dir / 'KernelSU'
           subprocess.run(['git', 'init', '-q', str(source)], check=True)
           subprocess.run(['git', '-C', str(source), 'remote', 'add', 'origin',
-                          'https://github.com/SukiSU-Ultra/SukiSU-Ultra.git'], check=True)
+                          'https://git.zako.shirkneko.top:20004/shirkneko/SukiSU.git'], check=True)
           subprocess.run(['git', '-C', str(source), 'fetch', '--depth=1', 'origin',
-                          builder.config.target.kernelsu_commit], check=True)
+                          target.kernelsu_commit], check=True)
           subprocess.run(['git', '-C', str(source), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
-          builder._assert_git_head(source, builder.config.target.kernelsu_commit)
+          builder._assert_git_head(source, target.kernelsu_commit)
           builder.apply_pinned_patch()
           builder.test_pinned_contract()
           PY

@@ -102,4 +102,19 @@ SuSFS 2.4.0 的现有 exec hooks 尚未接通新版 builtin 的 preinit runner�
 
 保留 common 侧 `ksu_su_compat_enabled` 的 bool 类型和三参数 read hook 适配。SUSFS 自己拥有三个 SELinux 隐藏入口的本地实现；合同检查 UID、运行开关、原始回退及参数，不重新添加已删除的 builtin 委托补丁。
 
+## 本次 v3 构建的上游 commit 坐标（2026-12-31）
+
+所有坐标以 [k50/release-target.json](release-target.json) 为准，并与编译机实际检出 HEAD 逐项核对一致。
+
+| 上游 | 来源 | commit | 说明 |
+| --- | --- | --- | --- |
+| KernelSU / SukiSU-Nova | `github.com/SukiSU-Nova/SukiSU-Nova` | `c8051be35821675e3ccda269f7743a3b840d1144` | builtin 内核源码，2026-12-27 |
+| GKI common | `android.googlesource.com/kernel/common`，`deprecated/android12-5.10-2024-05` | `f0826289c51653ee116c20c1dda9c87ad8a30636` | Android 12 / 5.10.209 / 2024-05 / r13 |
+| susfs4ksu | `gitlab.com/simonpunk/susfs4ksu`，`gki-android12-5.10` | `276b2328194da6700bf4df0475d9a6ea76032934` | SUSFS v2.4.0，2026-12-29 |
+| SukiSU_patch | `github.com/SukiSU-Nova/SukiSU_patch` | `4ee085a39e3c95e44c9cac7af040e83bf926e6fa` | SukiSU 补丁集 |
+| AnyKernel3 | `github.com/WildKernels/AnyKernel3` | `e1e9dce98430c5c6f231f7094a8c7f4ecaf50948` | 刷机包模板 |
+| Manager Release | `git.zako.shirkneko.top:20004/shirkneko/SukiSU`，`v3.0.1` | `1c7a221d1b6fe8bc673376c7591b9b4cacf769e9` | `SukiSU_Nova_v3.0.1_35203-release.apk`，sha256 `e2ef30dff7be55b8e08dcf6c4be02dd6d1596450522d2b2fca357101d0ac1a7f` |
+
+配方身份为 version 35207 / uapi 7 / features 10004 / `v3.0.1-c8051be3@builtin`，`source_fingerprint` 为 `b4a9c254e0227d270f10f6560f00e3e1db202874a460437fb83c73369f66c1d6`。本机补丁链由 [patches/](patches/) 下的 `sukisu-builtin-release.patch`、`susfs-ksu-enable.patch`、`sukisu-common-uapi6.patch`、`susfs-kstat-lifetime.patch`、`susfs-kallsyms-hide-fix.patch`、`selinux-hide-cfi-fix.patch` 依次构成。其中 `selinux-hide-cfi-fix.patch` 是本次 v3 新写，改 `kernel/infra/symbol_resolver.c` 接受 `$` 后缀并让 `kernel/feature/selinux_hide.c` 在快照假状态页前确保 `status_page` 已分配。对应产物 Image sha256 `5d4a8a3d37158094d1fea2fd17ad61f5595939b1bbbdf4f3e3b6b656e7a0fdfd`，刷机包 `K50-AnyKernel3-v3-20261231.zip` sha256 `85fb052b94dabc3665313ffb026e6836b5ac51a1eda09cbc0c42802dec20b00b`。
+
 （AVC audit 日志 target SID 替换功能：官方 builtin 无此功能，main 配方不再移植；历史移植与验证记录见 `codex/sukisu-v4.3.0-r2` 分支及 reports/14。）

@@ -1,0 +1,89 @@
+diff --git a/scripts/kallsyms.c b/scripts/kallsyms.c
+--- a/scripts/kallsyms.c
++++ b/scripts/kallsyms.c
+@@ -665,10 +665,83 @@ static bool is_ignored_symbol(const char *name, char type)
+ 
+ 	const char * const *p;
+ 
+-	if (ksu_susfs_symbol_hide)
++	if (ksu_susfs_symbol_hide) {
++		char base[KSYM_NAME_LEN];
++		size_t nlen = strlen(name);
++		size_t blen = nlen < sizeof(base) - 1 ? nlen : sizeof(base) - 1;
++		char *dot;
++
++		memcpy(base, name, blen);
++		base[blen] = '\0';
++		if (blen > 7 && !strcmp(base + blen - 7, ".cfi_jt")) {
++			base[blen - 7] = '\0';
++			blen -= 7;
++		}
++		if (blen > 33 && base[blen - 33] == '$') {
++			bool hex = true;
++			size_t i;
++
++			for (i = blen - 32; i < blen; i++) {
++				if (!((base[i] >= '0' && base[i] <= '9') ||
++				      (base[i] >= 'a' && base[i] <= 'f'))) {
++					hex = false;
++					break;
++				}
++			}
++			if (hex)
++				base[blen - 33] = '\0';
++		} else if ((dot = strstr(base, ".llvm.")) != NULL) {
++			const char *d = dot + 6;
++
++			if (*d) {
++				bool digits = true;
++
++				for (; *d; d++) {
++					if (*d < '0' || *d > '9') {
++						digits = false;
++						break;
++					}
++				}
++				if (digits)
++					*dot = '\0';
++			}
++		}
++
+ 		for (p = ksu_susfs_prefixes; *p; p++)
+-			if (!strcmp(name, *p))
++			if (!strcmp(base, *p))
+ 				return true;
++
++		{
++			static const char * const ksu_susfs_strict_prefixes[] = {
++				"ksu_", "__ksu_", "__kcfi_typeid_ksu_", "__kcfi_typeid___ksu_",
++				"susfs_", "__susfs_", "__kcfi_typeid_susfs_",
++				"ksud_", "kernelsu_", "__initcall__kmod_kernelsu", "__initstub__kmod_kernelsu",
++				"SUS_PATH_", "SUS_MOUNT_", "SUS_KSTAT_", "SUS_MAP_",
++				"SUS_OPEN_REDIRECT_", "SUS_TYPE_", "SUS_AVD_",
++				"SUS_CMDLINE_", "SUS_UNAME_",
++				"selinux_hide_", "avc_spoof_", "mount_hide_",
++				"throne_tracker", "crown_manager", "fb_crown_", "sig_fallback",
++				"do_extension", "do_get_full_version",
++				"do_hook_type", "do_set_spoof_version",
++				"do_ksu_",
++				NULL
++			};
++			static const char * const ksu_susfs_extra_exact[] = {
++				"avc_ksu_file_sid",
++				"ksuver_override",
++				"ksuflags_override",
++				NULL
++			};
++
++			for (p = ksu_susfs_strict_prefixes; *p; p++)
++				if (!strncmp(base, *p, strlen(*p)))
++					return true;
++
++			for (p = ksu_susfs_extra_exact; *p; p++)
++				if (!strcmp(base, *p))
++					return true;
++		}
++	}
+ 
+ 	for (p = ignored_symbols; *p; p++)
+ 		if (!strcmp(name, *p))

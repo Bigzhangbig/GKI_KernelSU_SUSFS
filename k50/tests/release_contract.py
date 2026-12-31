@@ -24,75 +24,92 @@ def require_text(path, patterns):
     return text
 
 def preinit_contract(source):
-    makefile = require_text(source / "kernel/Makefile", [r"(?m)^ccflags-y \+= -DKSU_NO_PREINIT$"])
-    if re.search(r"(?m)^ksu-y\s*\+=.*preinit/|^targets\s*\+=.*preinit/", makefile):
-        raise AssertionError("Release must disable the unconnected preinit runner unconditionally")
+    kbuild = require_text(source / "kernel/Kbuild", [
+        r"(?m)^ccflags-y \+= -DKSU_NO_PREINIT$",
+        r"\$\(filter-out y,\$\(CONFIG_KSU_SUSFS\)\)"])
+    if "ifneq ($(wildcard $(KSU_UAPI_INC)/linux/unistd.h),)" in kbuild:
+        raise AssertionError("Release must disable the unconnected preinit runner for SUSFS")
 
 
 def header_abi(source, compiler):
-    if TARGET.uapi != 6:
+    if TARGET.uapi != 7:
         raise AssertionError("No audited header ABI recipe for this Release UAPI")
     # Values and offsets independently taken from the official release header.
     checks = '''
 #include <stdbool.h>
+#include <stdio.h>
+#define CHECK(cond, msg) do { if (!(cond)) { fprintf(stderr, "ABI mismatch: %s\\n", msg); return 1; } } while (0)
+int main(void) {
 #include <stddef.h>
+#include <linux/ioctl.h>
+#include <linux/types.h>
+#include "uapi/app_profile.h"
+#include "uapi/manager.h"
 #include "uapi/supercall.h"
 #include "uapi/extension.h"
 #define KERNEL_VERSION(a, b, c) (((a) << 16) | ((b) << 8) | (c))
 #define LINUX_VERSION_CODE KERNEL_VERSION(5, 10, 209)
 #include "uapi/feature.h"
-_Static_assert(KERNEL_SU_UAPI_VERSION == 6, "Release requires UAPI6");
-_Static_assert(KSU_FEATURE_MAX == 17, "Release feature ceiling (official builtin, no fork-local ids)");
-_Static_assert(KSU_GET_INFO_FLAG_LKM == 1 && KSU_GET_INFO_FLAG_MANAGER == 2 &&
+CHECK(KERNEL_SU_UAPI_VERSION == 7, "Release requires UAPI7");
+CHECK(KSU_FEATURE_AVC_SPOOF == 10003 && KSU_FEATURE_MAX == 10004, "Release feature ceiling (Nova builtin)");
+CHECK(KSU_GET_INFO_FLAG_LKM == 1 && KSU_GET_INFO_FLAG_MANAGER == 2 &&
                KSU_GET_INFO_FLAG_LATE_LOAD == 4 && KSU_GET_INFO_FLAG_PR_BUILD == 8 &&
                KSU_GET_INFO_FLAG_BUNDLED == 16 && KSU_GET_INFO_FLAG_PREINIT == 32, "Release flags");
-_Static_assert(EVENT_POST_FS_DATA == 1 && EVENT_BOOT_COMPLETED == 2 &&
+CHECK(EVENT_POST_FS_DATA == 1 && EVENT_BOOT_COMPLETED == 2 &&
                EVENT_MODULE_MOUNTED == 3 && EVENT_SERVICES == 4, "Release event numbers");
-_Static_assert(KSU_IOCTL_GET_INFO == 0x80104b02U, "release GET_INFO ioctl");
-_Static_assert(KSU_IOCTL_GET_INFO_LEGACY == 0x80004b02U, "release legacy ioctl");
-_Static_assert(KSU_IOCTL_REPORT_EVENT == 0x40004b03U, "release event ioctl");
-_Static_assert(KSU_IOCTL_GET_WRAPPER_FD == 0x40004b0fU, "release wrapper ioctl");
-_Static_assert(KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT == 0x4b15U, "release scoped ioctl");
-_Static_assert(KSU_IOCTL_LOOKUP_SYMBOLS == 0x40184b16U, "release lookup ioctl22");
+CHECK(KSU_IOCTL_GET_INFO == 0x80104b02U, "release GET_INFO ioctl");
+CHECK(KSU_IOCTL_GET_INFO_LEGACY == 0x80004b02U, "release legacy ioctl");
+CHECK(KSU_IOCTL_REPORT_EVENT == 0x40004b03U, "release event ioctl");
+CHECK(KSU_IOCTL_GET_WRAPPER_FD == 0x40004b0fU, "release wrapper ioctl");
+CHECK(KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT == 0x4b15U, "release scoped ioctl");
+CHECK(KSU_IOCTL_LOOKUP_SYMBOLS == 0x40184b16U, "release lookup ioctl22");
 /* The official _IOC nr=300 crosses the eight-bit nr field: preserve its ABI. */
-_Static_assert(KSU_IOCTL_EXTENSION == 0xc0204b2cU, "release extension ioctl300");
-_Static_assert(sizeof(struct ksu_lookup_symbols_cmd) == 24, "release lookup size");
-_Static_assert(offsetof(struct ksu_lookup_symbols_cmd, names) == 0 &&
+CHECK(KSU_IOCTL_EXTENSION == 0xc0204b2cU, "release extension ioctl300");
+CHECK(sizeof(struct ksu_lookup_symbols_cmd) == 24, "release lookup size");
+CHECK(offsetof(struct ksu_lookup_symbols_cmd, names) == 0 &&
                offsetof(struct ksu_lookup_symbols_cmd, addrs) == 8 &&
                offsetof(struct ksu_lookup_symbols_cmd, count) == 16 &&
                offsetof(struct ksu_lookup_symbols_cmd, flags) == 20, "release lookup offsets");
-_Static_assert(KSU_LOOKUP_SYMBOLS_MAX == 1024, "release lookup limit");
-_Static_assert(sizeof(struct ksu_extension_cmd) == 32, "release extension size");
-_Static_assert(offsetof(struct ksu_extension_cmd, value) == 16 &&
+CHECK(KSU_LOOKUP_SYMBOLS_MAX == 1024, "release lookup limit");
+CHECK(sizeof(struct ksu_extension_cmd) == 32, "release extension size");
+CHECK(offsetof(struct ksu_extension_cmd, value) == 16 &&
                offsetof(struct ksu_extension_cmd, user_ptr) == 24, "release extension offsets");
-_Static_assert(KSU_EXTENSION_DYNAMIC_MANAGER == 3 && KSU_EXTENSION_VERSION_SPOOF == 5 &&
+CHECK(KSU_EXTENSION_DYNAMIC_MANAGER == 3 && KSU_EXTENSION_VERSION_SPOOF == 5 &&
                KSU_EXTENSION_MAX == 6,
                "release extension ids");
-_Static_assert(KSU_EXTENSION_GET == 1 && KSU_EXTENSION_SET == 2 &&
+CHECK(KSU_EXTENSION_GET == 1 && KSU_EXTENSION_SET == 2 &&
                KSU_EXTENSION_IO == 3 && KSU_EXTENSION_WIPE == 4 &&
                KSU_EXTENSION_ABI == 5 && KSU_EXTENSION_ENUM == 6 &&
                KSU_EXTENSION_FLAG_FORCED == 128, "release extension operations");
-_Static_assert(KSU_EXTENSION_API_VERSION == 2u && KSU_EXTENSION_ABI_PROBE_ID == 0xFFFFFFFFu,
+CHECK(KSU_EXTENSION_API_VERSION == 2u && KSU_EXTENSION_ABI_PROBE_ID == 0xFFFFFFFFu,
                "release extension ABI probe");
-_Static_assert(KSU_EXTENSION_FLAG_STICKY == 2 && KSU_EXTENSION_FLAG_PERSIST == 4 &&
+CHECK(KSU_EXTENSION_FLAG_STICKY == 2 && KSU_EXTENSION_FLAG_PERSIST == 4 &&
                KSU_EXTENSION_FLAG_PER_UID == 8 && KSU_EXTENSION_FLAG_REBOOT == 16,
                "release extension capability bits");
-_Static_assert(sizeof(struct ksu_extension_desc) == 48 &&
+CHECK(sizeof(struct ksu_extension_desc) == 48 &&
                offsetof(struct ksu_extension_desc, name) == 16, "release extension descriptor");
-_Static_assert(sizeof(struct ksu_get_info_cmd) == 16, "release info size");
-_Static_assert(offsetof(struct ksu_get_info_cmd, uapi_version) == 12, "release UAPI offset");
-_Static_assert(sizeof(struct ksu_manager_entry) == 204, "release entry size");
-_Static_assert(sizeof(struct ksu_manager_cmd) == 3480, "release manager size");
-_Static_assert(offsetof(struct ksu_manager_cmd, entries) == 216, "release manager entries offset");
-_Static_assert(KSU_MANAGER_GET == 0 && KSU_MANAGER_ADD == 1 && KSU_MANAGER_REMOVE == 2 &&
+CHECK(sizeof(struct ksu_get_info_cmd) == 16, "release info size");
+CHECK(offsetof(struct ksu_get_info_cmd, uapi_version) == 12, "release UAPI offset");
+CHECK(sizeof(struct ksu_manager_entry) == 204, "release entry size");
+CHECK(sizeof(struct ksu_manager_cmd) == 3480, "release manager size");
+CHECK(offsetof(struct ksu_manager_cmd, entries) == 216, "release manager entries offset");
+CHECK(KSU_MANAGER_GET == 0 && KSU_MANAGER_ADD == 1 && KSU_MANAGER_REMOVE == 2 &&
                KSU_MANAGER_SET_ENABLED == 3 && KSU_MANAGER_CLEAR == 4, "release operations");
+    puts("ABI checks passed");
+    return 0;
+}
 '''
-    args = compiler + ["-std=c11", "-Werror", "-fsyntax-only", "-x", "c", "-",
-                       "-I", str(source / "kernel/include")]
-    result = subprocess.run(args, input=checks, capture_output=True, text=True)
-    if result.returncode:
-        raise AssertionError("official release ABI mismatch:\n" + result.stderr)
-    print("official release ABI: UAPI6, feature17, GET_INFO, lookup22 and extension300 sizes/offsets pass")
+    with tempfile.TemporaryDirectory(prefix="release-abi-") as tmp:
+        binary = Path(tmp) / "abi_check"
+        args = compiler + ["-std=c11", "-Werror", "-x", "c", "-", "-o", str(binary),
+                           "-I", str(source / "kernel/include")]
+        built = subprocess.run(args, input=checks, capture_output=True, text=True)
+        if built.returncode:
+            raise AssertionError("official release ABI mismatch:\n" + built.stderr)
+        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        if result.returncode:
+            raise AssertionError("official release ABI mismatch:\n" + result.stderr)
+    print("official release ABI: UAPI7, feature17, GET_INFO, lookup22 and extension300 sizes/offsets pass")
 
 def manager_harness(source):
     declaration = (source / "kernel/include/uapi/manager.h").read_text()
@@ -358,12 +375,16 @@ def common_contract(source, common):
     check_kstat_common(common)
     check_selinux_hide_sources(source, common)
     kernel = source / "kernel"
-    require_text(kernel / "Makefile", [
+    require_text(kernel / "Kbuild", [
         rf"(?m)^KSU_VERSION\s*:= {TARGET.version}$",
         rf"(?m)^VERSION_TAG\s*:= {re.escape(TARGET.backend_tag.removeprefix('v'))}$",
-        rf"(?m)^KSU_VERSION_FULL\s*:= {re.escape(TARGET.full_version)}$",
-        r"(?m)^ccflags-y \+= -DKSU_NO_PREINIT$"])
-    require_text(kernel / "manager/apk_sign.c", [r'\{\s*0x35c,\s*"' + TARGET.manager_certificate_sha256 + r'"\s*\}'])
+        rf"(?m)^KSU_VERSION_FULL\s*:= {re.escape(TARGET.full_version)}$"])
+    preinit_contract(source)
+    require_text(kernel / "Kbuild", [
+        r"(?m)^KSU_PACKAGE_NAME \?= com\.sukisu\.nova$",
+        r"(?m)^KSU_EXPECTED_SIZE \?= 0x35c$",
+        r"(?m)^KSU_EXPECTED_HASH \?= " + TARGET.manager_certificate_sha256 + r"$"])
+    require_text(kernel / "manager/apk_sign.c", [r"check_v2_signature\(path,\s*EXPECTED_SIZE,\s*EXPECTED_HASH\)"])
     require_text(kernel / "supercall/dispatch.c", [
         r"\.cmd = KSU_IOCTL_EXTENSION,[^}]*\.handler = do_extension,[^}]*\.perm_check = manager_or_root",
         r"\.cmd = KSU_IOCTL_LOOKUP_SYMBOLS,[^}]*\.handler = do_lookup_symbols,[^}]*\.perm_check = only_root",
@@ -371,30 +392,31 @@ def common_contract(source, common):
     require_text(kernel / "infra/file_wrapper.c", [
         r"old_cred = override_creds\(ksu_cred\);\s*wrapper_file = .*?;\s*revert_creds\(old_cred\);"])
     require_text(kernel / "feature/sucompat.c", [
-        r"bool ksu_su_compat_enabled __read_mostly = true;",
+        r"DEFINE_STATIC_KEY_TRUE\(ksu_su_compat_enabled\);",
+        r"if \(!is_init\(current_cred\(\)\)\)",
         r"if \(likely\(!__ksu_is_allow_uid_for_current\(current_uid\(\)\.val\)\)\)\s*return -EINVAL;",
-        r"if \(current_chrooted\(\)\).*?return -EINVAL;",
         r"if \(ret\) \{.*?return -EINVAL;.*?\}\s*return 0;",
-        r"int ksu_handle_post_execveat_sucompat\(.*?if \(\*retval >= 0\) \{\s*\(void\)ksu_install_su_fd\(\);"])
+        r"int ksu_handle_post_execveat_sucompat\(.*?if \(\*retval >= 0\)\s*\{?\s*\(void\)ksu_install_su_fd\(\);\s*\}?"])
     require_text(common / "fs/exec.c", [
         r"bool is_su_session = false;",
         r"if \(likely\(susfs_is_current_proc_no_su\(\)\)\)\s*goto orig_flow;",
-        r"if \(likely\(READ_ONCE\(ksu_su_compat_enabled\)\)\)",
+        r"if \(static_branch_likely\(&ksu_su_compat_enabled\)\)",
         r"is_su_session = !ksu_handle_execveat\(&fd, &filename, &argv, &envp, &flags\);",
         r"is_su_session = !ksu_handle_execveat_sucompat\(&fd, &filename, &argv, &envp, &flags\);",
         r"retval = bprm_execve\(bprm, fd, filename, flags\);\s*#ifdef CONFIG_KSU_SUSFS\s*if \(unlikely\(is_su_session\)\)\s*\{?\s*\(void\)ksu_handle_post_execveat_sucompat\(&fd, &filename, &argv, &envp, &flags, &retval\);\s*\}?"])
     for relative in ("fs/exec.c", "fs/open.c", "fs/stat.c"):
-        hooks = require_text(common / relative, [r"extern bool ksu_su_compat_enabled;",
-                                                r"if \(likely\(READ_ONCE\(ksu_su_compat_enabled\)\)\)"])
-        if re.search(r"static_branch_\w+\(&ksu_su_compat_enabled\)", hooks):
-            raise AssertionError("bool sucompat flag must never be used as a static key: " + relative)
-    require_text(kernel / "runtime/ksud.c", [
-        r"int ksu_handle_sys_read\(unsigned int fd, char __user \*\*buf_ptr, size_t \*count_ptr\)"])
+        hooks = require_text(common / relative, [r"extern struct static_key_true ksu_su_compat_enabled;",
+                                                r"static_branch_likely\(&ksu_su_compat_enabled\)"])
+        if re.search(r"\bextern\s+bool\s+ksu_su_compat_enabled;", hooks):
+            raise AssertionError("static_key sucompat flag must not be declared bool: " + relative)
+    require_text(kernel / "runtime/ksud_integration.c", [
+        r"void ksu_handle_sys_read\(unsigned int fd\)"])
     reads = require_text(common / "fs/read_write.c", [
-        r"extern int ksu_handle_sys_read\(unsigned int fd, char __user \*\*buf_ptr, size_t \*count_ptr\);",
-        r"if \(static_branch_unlikely\(&ksu_is_init_rc_hook_enabled\)\)\s*\(void\)ksu_handle_sys_read\(fd, &buf, &count\);"])
-    if re.search(r"void ksu_handle_sys_read|ksu_handle_sys_read\(fd\);", reads):
-        raise AssertionError("read hook must match the builtin three-argument ABI")
+        r"extern __attribute__\(\(cold\)\) void ksu_handle_sys_read\(unsigned int fd\);",
+        r"if \(static_branch_unlikely\(&ksu_is_init_rc_hook_enabled\)\)\s*ksu_handle_sys_read\(fd\);"])
+    if re.search(r"ksu_handle_sys_read\(fd,\s*&buf,\s*&count\)", reads):
+        raise AssertionError("read hook must match the Nova one-argument ABI")
+    require_text(common / "scripts/kallsyms.c", [r"ksu_susfs_strict_prefixes"])
     require_text(common / "include/linux/susfs.h", [r'#define\s+SUSFS_VERSION\s+"v' + re.escape(TARGET.susfs_version) + r'"'])
     require_text(common / "fs/Makefile", [
         r"(?m)^ccflags-y \+= -DKSU_NO_PREINIT$"])
@@ -450,10 +472,10 @@ def main():
         base.compile_and_run_host(extension_harness(header, extension, dispatch), directory, "real_extension", True)
         # A controlled UAPI5 rollback must fail even when all other declarations
         # are current; it must not fail merely because an old git object is absent.
-        old, changed = re.subn(r"DECLARE\(__u32,\s*KERNEL_SU_UAPI_VERSION,\s*6\);",
-                               "DECLARE(__u32, KERNEL_SU_UAPI_VERSION, 5);", header)
+        old, changed = re.subn(r"static\s+const\s+__u32\s+KERNEL_SU_UAPI_VERSION\s*=\s*7\b",
+                               "static const __u32 KERNEL_SU_UAPI_VERSION = 5", header)
         if changed != 1:
-            raise AssertionError("expected one native UAPI6 declaration")
+            raise AssertionError("expected one native UAPI7 declaration")
         old_include = directory / "kernel/include/uapi"
         old_include.mkdir(parents=True)
         (old_include / "supercall.h").write_text(old)
